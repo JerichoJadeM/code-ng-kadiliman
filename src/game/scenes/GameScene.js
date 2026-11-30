@@ -1,12 +1,16 @@
 import Phaser from 'phaser';
 import { AudioManager } from '../AudioManager.js';
+import { DEFAULT_HERO_NAME, MAX_HERO_NAME_LENGTH } from '../GameConfig.js';
 const BASIC_PROJECTILE_SPEED=460;
 const PROJECTILE_SPEED_MULTIPLIER=1.15;
+const BASE_SHOT_DAMAGE=10;
 const MAX_PROJECTILE_SPEED_LEVEL=3;
 const MAX_DAMAGE_LEVEL=3;
 const MAX_UNIQUE_WEAPONS=3;
-const MAX_SCATTER_UPGRADES=2;
+const MAX_MULTI_SHOT_UPGRADES=1;
 const MAX_HOMING_UPGRADES=2;
+const HOMING_FIRE_INTERVALS=[1.2,.8,.4];
+const HOMING_EXPLOSION_RADIUS=72;
 const MAX_PIERCE_UPGRADES=3;
 const SHIELD_MAX_HP=25;
 const BLAST_RADIUS=161.5;
@@ -25,33 +29,38 @@ const BOSS_ULTIMATE_DAMAGE=9.1;
 const BOSS_ULTIMATE_DAMAGE_INTERVAL_MS=260;
 const BOSS_ULTIMATE_INVULNERABILITY_SECONDS=.24;
 const HERO_MAX_HP=100;
-const HERO_NAME='Gabriella Maningas';
 const ENEMY_DAMAGE={fish:8,frog:14,octopus:11};
 const BOSS_DAMAGE_BY_PHASE={1:10,2:12,3:15};
 const ENEMY_NAMES={fish:'Wicked Fish',frog:'Demon Frog',octopus:'Corrupted Octopus',boss:'Undin'};
 const BOSS_ULTIMATE_RECOVERY_MS=300;
 const BOSS_ULTIMATE_BEAM_HEIGHT=320;
 const BOSS_ULTIMATE_BEAM_HIT_HALF_HEIGHT=78;
-const BOSS_APPEARANCE_TIME=60;
+const BOSS_APPEARANCE_TIME=90;
+const BOSS_TEST_APPEARANCE_TIME=60;
+const ENEMY_HP={fish:18,frog:25,octopus:35};
 const BOSS_WARNING_DURATION_MS=2400;
-const BOSS_WARNING_START_TIME=BOSS_APPEARANCE_TIME-BOSS_WARNING_DURATION_MS/1000;
 const POWERUPS = [
-  {id:'multi',name:'SCATTER SHOT',desc:'Two directions; duplicates add directions',texture:'anting-multi',kind:'weapon'},
+  {id:'multi',name:'MULTI SHOT',desc:'Fire three shots; one upgrade increases the volley to five',texture:'anting-multi',kind:'weapon'},
   {id:'blast',name:'ALAB NG AGIMAT',desc:'Explosive shot; does not stack',texture:'anting-blast',kind:'weapon'},
-  {id:'homing',name:'SINAG NA TAGASUNOD',desc:'Launch two homing missiles; duplicates add two',texture:'anting-homing',kind:'weapon'},
+  {id:'homing',name:'SINAG NA TAGASUNOD',desc:'Two missiles every 1.2s; upgrades speed up volleys to 0.8s, then 0.4s',texture:'anting-homing',kind:'weapon'},
   {id:'damage',name:'DIWANG LAKAS',desc:'Increase shot damage · stacks to 3',texture:'anting-damage',kind:'stack'},
   {id:'speed',name:'HANGIN NG IBON',desc:'Increase projectile speed · stacks to 3',texture:'anting-speed',kind:'stack'},
   {id:'pierce',name:'TALIM NG LIWANAG',desc:'Pierce through two enemies; duplicates add targets',texture:'anting-pierce',kind:'weapon'},
   {id:'shield',name:'KALASAG NA LIWANAG',desc:'Absorbs one hit',texture:'anting-shield',kind:'instant'},
   {id:'heart',name:'PUSO NG NUNO',desc:'Restore one heart · max 5',texture:'anting-heart',kind:'instant'},
-  {id:'score',name:'GINTONG BIYAYA',desc:'Bonus points',texture:'anting-score',kind:'instant'},
-  {id:'freeze',name:'YELONG DIWA',desc:'Freeze enemies briefly',texture:'anting-freeze',kind:'instant'}
+  {id:'score',name:'GINTONG BIYAYA',desc:'Bonus points',texture:'anting-score',kind:'instant'}
 ];
 export class GameScene extends Phaser.Scene {
   constructor(){super('Game');}
+  init(data={}){
+    const heroName=typeof data.heroName==='string'?data.heroName.trim().slice(0,MAX_HERO_NAME_LENGTH):'';
+    this.heroName=heroName||DEFAULT_HERO_NAME;
+  }
   create(){
     this.devTesting=window.CNK_GAME_CONFIG?.devtesting===true;
-    this.score=0;this.elapsed=0;this.playerInv=0;this.maxHp=HERO_MAX_HP;this.hp=HERO_MAX_HP;this.weapons=[];this.weaponLevels={multi:0,homing:0,pierce:0};this.damageLevel=0;this.speedLevel=0;this.shield=0;this.freezeTime=0;this.ultimateUses=3;this.ultimateActive=false;this.fireTimer=0;this.homingTimer=1.5;this.spawnTimer=0;this.pickupTimer=8;this.boss=null;this.bossWarning=false;this.paused=false;this.finished=false;this.lastHitEnemy=undefined;
+    const bossAppearanceTime=this.devTesting?BOSS_TEST_APPEARANCE_TIME:BOSS_APPEARANCE_TIME;
+    this.bossWarningStartTime=bossAppearanceTime-BOSS_WARNING_DURATION_MS/1000;
+    this.score=0;this.elapsed=0;this.playerInv=0;this.maxHp=HERO_MAX_HP;this.hp=HERO_MAX_HP;this.weapons=[];this.weaponLevels={multi:0,homing:0,pierce:0};this.damageLevel=0;this.speedLevel=0;this.shield=0;this.ultimateUses=3;this.ultimateActive=false;this.fireTimer=0;this.homingTimer=HOMING_FIRE_INTERVALS[0];this.spawnTimer=0;this.pickupTimer=8;this.boss=null;this.bossWarning=false;this.paused=false;this.finished=false;this.lastHitEnemy=undefined;
     this.bossUltimateEvents=[];
     this.audio=new AudioManager();
     this.enemies=[];this.bullets=[];this.enemyBullets=[];this.pickups=[];this.effects=[];this.bg=[];
@@ -134,15 +143,10 @@ export class GameScene extends Phaser.Scene {
     this.layoutHud(this.scale.width);
   }
   createCombatHud(){
-    const makePanel=(width,height)=>{
-      const container=this.add.container(0,0).setScrollFactor(0).setDepth(105);
-      container.add(this.add.rectangle(0,0,width,height,0x06121f,.9).setOrigin(0).setStrokeStyle(1,0x6da2b3,.85));
-      container.add(this.add.rectangle(0,0,4,height,0x48d9ec,.98).setOrigin(0));
-      return container;
-    };
+    const makePanel=()=>this.add.container(0,0).setScrollFactor(0).setDepth(105);
     const width=280,height=68,barWidth=width-24;
     this.heroHudPanel=makePanel(width,height);
-    this.heroHudName=this.add.text(14,8,HERO_NAME,{fontFamily:'monospace',fontSize:'14px',fontStyle:'bold',color:'#eaf8ff'}).setScrollFactor(0);
+    this.heroHudName=this.add.text(14,8,this.heroName,{fontFamily:'monospace',fontSize:'14px',fontStyle:'bold',color:'#eaf8ff'}).setScrollFactor(0);
     this.heroHudValue=this.add.text(width-14,8,`${this.hp}/${this.maxHp}`,{fontFamily:'monospace',fontSize:'13px',fontStyle:'bold',color:'#ffffff'}).setOrigin(1,0).setScrollFactor(0);
     this.heroHpBarBg=this.add.rectangle(14,43,barWidth,14,0x172b38).setOrigin(0,.5).setScrollFactor(0);
     this.heroHpBar=this.add.rectangle(14,43,barWidth,14,0x55df83).setOrigin(0,.5).setScrollFactor(0);
@@ -190,6 +194,11 @@ export class GameScene extends Phaser.Scene {
     this.enemyHudPanel.setVisible(true);
     this.tweens.killTweensOf(this.enemyHpBar);
     this.tweens.add({targets:this.enemyHpBar,scaleX:ratio,duration:180,ease:'Sine.easeOut'});
+  }
+  hideEnemyHud(enemy){
+    if(this.lastHitEnemy!==enemy)return;
+    this.lastHitEnemy=undefined;
+    this.enemyHudPanel?.setVisible(false);
   }
   
   updateBackground(dt){
@@ -580,11 +589,11 @@ export class GameScene extends Phaser.Scene {
     if(Phaser.Input.Keyboard.JustDown(this.keys.SPACE)){this.fireVolley();this.fireTimer=.5;}
     else if(this.keys.SPACE.isDown&&this.fireTimer<=0){this.fireVolley();this.fireTimer=.5;}
     else if(!this.keys.SPACE.isDown)this.fireTimer=0;
-    this.homingTimer-=dt;if(this.weapons.includes('homing')&&this.homingTimer<=0){this.launchHomingMissiles(1+this.damageLevel,2+this.weaponLevels.homing*2);this.homingTimer=1.5;}
-    this.spawnTimer-=dt;if(this.elapsed<BOSS_WARNING_START_TIME&&this.spawnTimer<=0){this.spawnTimer=Math.max(.55,1.5-this.elapsed/190);this.spawnEnemy();}
+    this.updateHomingWeapon(dt);
+    this.spawnTimer-=dt;
+    if(this.elapsed<this.bossWarningStartTime&&this.spawnTimer<=0){this.spawnTimer=Math.max(.55,1.5-this.elapsed/190);this.spawnEnemy();}
     this.pickupTimer-=dt;if(this.pickupTimer<=0){this.pickupTimer=Phaser.Math.Between(9,14);this.spawnPickup();}
-    if(this.elapsed>=BOSS_WARNING_START_TIME&&!this.bossWarning&&!this.boss){this.startBossWarning();}
-    if(this.freezeTime>0)this.freezeTime-=dt;
+    if(this.elapsed>=this.bossWarningStartTime&&!this.bossWarning&&!this.boss){this.startBossWarning();}
     this.updateObjects(dt);
     this.shieldAura?.setPosition(this.player.x,this.player.y);
     const clock=`${String(Math.floor(this.elapsed/60)).padStart(2,'0')}:${String(Math.floor(this.elapsed%60)).padStart(2,'0')}`;
@@ -614,9 +623,10 @@ export class GameScene extends Phaser.Scene {
   layoutBossBar(width){if(!this.bossBarBg)return;const barWidth=Math.min(560,Math.max(260,width-40));const left=(width-barWidth)/2;this.bossBarBg.setPosition(width/2,75).setSize(barWidth,22);this.bossBar.setPosition(left+4,75).setSize(barWidth-8,14);this.bossHudArt?.setPosition(width/2,75).setDisplaySize(barWidth+42,68);this.bossHudAngryArt?.setPosition(width/2,75).setDisplaySize(barWidth+42,68);this.bossTitle.setPosition(left,51);this.bossHealth.setPosition(left+barWidth,51);}
   fireVolley(){
     this.audio?.playEffect('shot');
-    const x=this.player.x+52,y=this.player.y,damage=1+this.damageLevel;
+    const x=this.player.x+52,y=this.player.y;
     if(this.anims.exists('tagabantay-fire')){this.playerAction='tagabantay-fire';this.playerActionUntil=this.elapsed+.2;}
-    const directions=this.weapons.includes('multi')?2+this.weaponLevels.multi:1;
+    const directions=this.weapons.includes('multi')?3+2*this.weaponLevels.multi:1;
+    const damage=(BASE_SHOT_DAMAGE+this.damageLevel)/directions;
     const spread=.42;
     const angles=Array.from({length:directions},(_,index)=>
       directions===1?0:(index/(directions-1)-.5)*spread
@@ -633,6 +643,13 @@ export class GameScene extends Phaser.Scene {
       const muzzle=this.add.circle(x,y,3,blast?0xffbd70:0x9deeff,.8).setDepth(6);
       this.tweens.add({targets:muzzle,scale:2.4,alpha:0,duration:120,onComplete:()=>muzzle.destroy()});
     }
+  }
+  updateHomingWeapon(dt){
+    this.homingTimer-=dt;
+    if(!this.weapons.includes('homing')||this.homingTimer>0.000001)return;
+    const level=this.weaponLevels.homing;
+    this.launchHomingMissiles(BASE_SHOT_DAMAGE+this.damageLevel,2);
+    this.homingTimer+=HOMING_FIRE_INTERVALS[level];
   }
   launchHomingMissiles(damage,count){
     for(let i=0;i<count;i++){
@@ -655,7 +672,7 @@ export class GameScene extends Phaser.Scene {
     const e=this.add.sprite(x,y,texture).setScale(size/108).setDepth(4);
     const swimAnimation=`${type}-swim`;if(this.anims.exists(swimAnimation))e.play(swimAnimation);
     if(type==='fish')e.setFlipX(true);
-    e.kind=type;e.hp=type==='fish'?2:type==='frog'?4:6;e.maxHp=e.hp;e.value={fish:50,frog:100,octopus:180}[type];
+    e.kind=type;e.hp=ENEMY_HP[type];e.maxHp=e.hp;e.value={fish:50,frog:100,octopus:180}[type];
     e.vx=type==='fish'?-380:type==='frog'?-145:-110;
     e.baseY=y;
     e.age=0;
@@ -665,7 +682,18 @@ export class GameScene extends Phaser.Scene {
     return e;
   }
 
-  spawnPickup(){const p=Phaser.Utils.Array.GetRandom(POWERUPS);const y=Phaser.Math.Between(100,this.scale.height-100);const sprite=this.add.image(this.scale.width+30,y,p.texture).setDisplaySize(58,58).setDepth(4);this.tweens.add({targets:sprite,y:y+Phaser.Math.Between(-70,70),angle:Phaser.Math.Between(-8,8),duration:1200,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});this.pickups.push({sprite,power:p,vx:-Phaser.Math.Between(75,115),phase:Math.random()*6});}
+  spawnPickup(){
+    const power=Phaser.Utils.Array.GetRandom(POWERUPS);
+    const x=this.scale.width+30,y=Phaser.Math.Between(100,this.scale.height-100);
+    const colors={multi:0x42dbef,blast:0xff9a53,homing:0x62ddff,damage:0xffcf58,speed:0x62e7a5,pierce:0x55ddec,shield:0x60c9ff,heart:0xff668a,score:0xffd05c};
+    const color=colors[power.id]||0x62ddff;
+    const glow=this.add.circle(x,y,38,color,.13).setDepth(3).setBlendMode(Phaser.BlendModes.ADD);
+    const ring=this.add.circle(x,y,29,0,0).setStrokeStyle(2,color,.72).setDepth(3);
+    const sprite=this.add.image(x,y,power.texture).setDisplaySize(58,58).setDepth(4);
+    this.tweens.add({targets:[glow,ring],scale:1.24,alpha:.025,duration:900,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.tweens.add({targets:sprite,y:y+Phaser.Math.Between(-70,70),angle:Phaser.Math.Between(-8,8),duration:1200,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.pickups.push({sprite,glow,ring,power,vx:-Phaser.Math.Between(75,115),phase:Math.random()*6});
+  }
   applyWeaponPickup(power){
     const {id}=power;
     if(this.weapons.includes(id)){
@@ -673,16 +701,19 @@ export class GameScene extends Phaser.Scene {
         this.showTip('BOMB ALREADY EQUIPPED — IT DOES NOT STACK',power.texture);
         return;
       }
-      const upgradeCaps={multi:MAX_SCATTER_UPGRADES,homing:MAX_HOMING_UPGRADES,pierce:MAX_PIERCE_UPGRADES};
+      const upgradeCaps={multi:MAX_MULTI_SHOT_UPGRADES,homing:MAX_HOMING_UPGRADES,pierce:MAX_PIERCE_UPGRADES};
       const cap=upgradeCaps[id];
       if(this.weaponLevels[id]>=cap){
         this.showTip(`${power.name} MAXED — ${this.weaponLevels[id]}/${cap} UPGRADES`,power.texture);
         return;
       }
       this.weaponLevels[id]++;
-      if(id==='homing')this.homingTimer=0;
-      const description=id==='multi'?`${2+this.weaponLevels[id]} firing directions`:
-        id==='homing'?`${2+this.weaponLevels[id]*2} homing missiles`:
+      if(id==='homing'){
+        const interval=HOMING_FIRE_INTERVALS[this.weaponLevels[id]];
+        this.homingTimer=this.homingTimer>0?Math.min(this.homingTimer,interval):interval;
+      }
+      const description=id==='multi'?`${3+2*this.weaponLevels[id]} shots`:
+        id==='homing'?`2 missiles every ${HOMING_FIRE_INTERVALS[this.weaponLevels[id]].toFixed(1)}s`:
         `pierces through ${2+this.weaponLevels[id]} enemies`;
       this.showTip(`${power.name} UPGRADED — ${description}`,power.texture);
       return;
@@ -735,9 +766,6 @@ export class GameScene extends Phaser.Scene {
     }else if(power.id==='score'){
       this.score+=500;
       this.showTip('GINTONG BIYAYA — +500',power.texture);
-    }else if(power.id==='freeze'){
-      this.freezeTime=5;
-      this.showTip('YELONG DIWA — ENEMIES FROZEN',power.texture);
     }
   }
     
@@ -757,17 +785,27 @@ export class GameScene extends Phaser.Scene {
             Math.abs(b.sprite.y-e.y)<=e.displayHeight/2
           ){
           b.hitTargets?.add(e);
-          this.hitEnemy(e,b.damage);this.resolveWeaponImpact(b,e.x,e.y,e);
-          if(b.pierce>0)b.pierce--;else this.removeBullet(b);
+          if(b.homing){
+            this.resolveHomingMissileImpact(b,e.x,e.y);
+            this.removeBullet(b);
+          }else{
+            this.hitEnemy(e,b.damage);this.resolveWeaponImpact(b,e.x,e.y,e);
+            if(b.pierce>0)b.pierce--;else this.removeBullet(b);
+          }
           break;
         }
       }
 
       if(this.bullets.includes(b)&&this.boss&&!b.hitTargets?.has(this.boss)&&Phaser.Math.Distance.Between(b.sprite.x,b.sprite.y,this.boss.x,this.boss.y)<this.bossHitRadius){
         b.hitTargets?.add(this.boss);
-        this.hitBoss(this.boss,b.damage);
-        this.resolveWeaponImpact(b,b.sprite.x,b.sprite.y);
-        if(b.pierce>0)b.pierce--;else this.removeBullet(b);
+        if(b.homing){
+          this.resolveHomingMissileImpact(b,b.sprite.x,b.sprite.y);
+          this.removeBullet(b);
+        }else{
+          this.hitBoss(this.boss,b.damage);
+          this.resolveWeaponImpact(b,b.sprite.x,b.sprite.y);
+          if(b.pierce>0)b.pierce--;else this.removeBullet(b);
+        }
       }
     }
 
@@ -775,15 +813,13 @@ export class GameScene extends Phaser.Scene {
       if(!e.active)continue;
       e.age+=dt;
 
-      if(this.freezeTime<=0){
-        e.x+=e.vx*dt;
-        const swimY=e.baseY+Math.sin(e.age*(e.kind==='frog'?5:2.5))*(e.kind==='frog'?48:e.kind==='octopus'?34:22);
-        e.y=e.kind==='frog'?Math.max(this.scale.height*.52,swimY):swimY;
-      }
+      e.x+=e.vx*dt;
+      const swimY=e.baseY+Math.sin(e.age*(e.kind==='frog'?5:2.5))*(e.kind==='frog'?48:e.kind==='octopus'?34:22);
+      e.y=e.kind==='frog'?Math.max(this.scale.height*.52,swimY):swimY;
       
       e.setRotation(Math.sin(e.age*(e.kind==='fish'?4:2.5))*.035);
 
-      if(e.kind==='octopus'&&this.freezeTime<=0){
+      if(e.kind==='octopus'){
         e.shootCooldown-=dt;
         if(e.shootCooldown<=0){
             const bullet=this.makeEnemyBullet(e.x-e.displayWidth*.35,e.y,0x76eaff,ENEMY_DAMAGE.octopus);
@@ -795,12 +831,24 @@ export class GameScene extends Phaser.Scene {
         
       if(Phaser.Math.Distance.Between(e.x,e.y,this.player.x,this.player.y)<36){this.damagePlayer(ENEMY_DAMAGE[e.kind]||10);this.destroyEnemy(e);}if(e.x<-60)this.destroyEnemy(e);}
     
-    for(const b of [...this.enemyBullets]){if(this.freezeTime<=0){b.x+=b.vx*dt;b.y+=b.vy*dt;}b.trail?.setPosition(b.x-Math.cos(Math.atan2(b.vy,b.vx))*12,b.y-Math.sin(Math.atan2(b.vy,b.vx))*12).setRotation(Math.atan2(b.vy,b.vx));if(Phaser.Math.Distance.Between(b.x,b.y,this.player.x,this.player.y)<27){this.damagePlayer(b.damage||10);b.trail?.destroy();b.destroy();this.enemyBullets.splice(this.enemyBullets.indexOf(b),1);}else if(b.x<-20||b.x>this.scale.width+20||b.y<-20||b.y>this.scale.height+20){b.trail?.destroy();b.destroy();this.enemyBullets.splice(this.enemyBullets.indexOf(b),1);}}
-    for(const p of [...this.pickups]){p.sprite.x+=p.vx*dt;p.phase+=dt;if(Phaser.Math.Distance.Between(p.sprite.x,p.sprite.y,this.player.x,this.player.y)<58){const x=p.sprite.x,y=p.sprite.y;this.audio?.playEffect('pickup');this.applyPower(p.power);this.pickupEffect(x,y);p.sprite.destroy();this.pickups.splice(this.pickups.indexOf(p),1);}else if(p.sprite.x<-40){p.sprite.destroy();this.pickups.splice(this.pickups.indexOf(p),1);}}
+    for(const b of [...this.enemyBullets]){b.x+=b.vx*dt;b.y+=b.vy*dt;b.trail?.setPosition(b.x-Math.cos(Math.atan2(b.vy,b.vx))*12,b.y-Math.sin(Math.atan2(b.vy,b.vx))*12).setRotation(Math.atan2(b.vy,b.vx));if(Phaser.Math.Distance.Between(b.x,b.y,this.player.x,this.player.y)<27){this.damagePlayer(b.damage||10);b.trail?.destroy();b.destroy();this.enemyBullets.splice(this.enemyBullets.indexOf(b),1);}else if(b.x<-20||b.x>this.scale.width+20||b.y<-20||b.y>this.scale.height+20){b.trail?.destroy();b.destroy();this.enemyBullets.splice(this.enemyBullets.indexOf(b),1);}}
+    for(const p of [...this.pickups]){
+      p.sprite.x+=p.vx*dt;p.phase+=dt;
+      p.glow?.setPosition(p.sprite.x,p.sprite.y);p.ring?.setPosition(p.sprite.x,p.sprite.y);
+      if(Phaser.Math.Distance.Between(p.sprite.x,p.sprite.y,this.player.x,this.player.y)<58){
+        const x=p.sprite.x,y=p.sprite.y;
+        this.audio?.playEffect('pickup');this.applyPower(p.power);this.pickupEffect(x,y);
+        p.sprite.destroy();p.glow?.destroy();p.ring?.destroy();
+        this.pickups.splice(this.pickups.indexOf(p),1);
+      }else if(p.sprite.x<-40){
+        p.sprite.destroy();p.glow?.destroy();p.ring?.destroy();
+        this.pickups.splice(this.pickups.indexOf(p),1);
+      }
+    }
     if(this.boss){
       this.boss.age+=dt;this.boss.phase=this.boss.hp/this.boss.maxHp<=.33?3:this.boss.hp/this.boss.maxHp<=.66?2:1;
       this.boss.attackCooldown-=dt;this.boss.summonCooldown-=dt;
-      if(this.freezeTime<=0&&!this.boss.ultimateState){this.boss.x=this.scale.width-150+Math.sin(this.boss.age*1.25)*(28+this.boss.phase*7);this.boss.y=this.scale.height*.48+Math.sin(this.boss.age*(1.55+this.boss.phase*.2))*90;}
+      if(!this.boss.ultimateState){this.boss.x=this.scale.width-150+Math.sin(this.boss.age*1.25)*(28+this.boss.phase*7);this.boss.y=this.scale.height*.48+Math.sin(this.boss.age*(1.55+this.boss.phase*.2))*90;}
       if(!this.boss.ultimateState){
         if(this.boss.attackCooldown<=0)this.fireBossPattern();
         if(this.boss.summonCooldown<=0)this.summonBossMinions();
@@ -856,6 +904,24 @@ export class GameScene extends Phaser.Scene {
     const desired=Phaser.Math.Angle.Between(b.sprite.x,b.sprite.y,target.x,target.y);
     const angle=current+Phaser.Math.Clamp(Phaser.Math.Angle.Wrap(desired-current),-b.turnRate*dt,b.turnRate*dt);
     b.vx=Math.cos(angle)*b.speed;b.vy=Math.sin(angle)*b.speed;b.sprite.setRotation(angle);
+  }
+  resolveHomingMissileImpact(b,x,y){
+    this.homingExplosionEffect(x,y);
+    for(const enemy of this.enemies){
+      if(enemy.active&&Phaser.Math.Distance.Between(x,y,enemy.x,enemy.y)<=HOMING_EXPLOSION_RADIUS){
+        this.hitEnemy(enemy,b.damage);
+      }
+    }
+    if(this.boss&&this.boss.hp>0&&Phaser.Math.Distance.Between(x,y,this.boss.x,this.boss.y)<=HOMING_EXPLOSION_RADIUS){
+      this.hitBoss(this.boss,b.damage);
+    }
+  }
+  homingExplosionEffect(x,y){
+    this.audio?.playEffect('explosion');
+    const ring=this.add.circle(x,y,8,0x62dfff,.12).setStrokeStyle(3,0xb7f5ff,.95).setDepth(10);
+    const core=this.add.circle(x,y,9,0xffd27a,.8).setDepth(11);
+    this.tweens.add({targets:ring,scale:HOMING_EXPLOSION_RADIUS/8,alpha:0,duration:270,ease:'Cubic.easeOut',onComplete:()=>ring.destroy()});
+    this.tweens.add({targets:core,scale:2.4,alpha:0,duration:170,ease:'Cubic.easeOut',onComplete:()=>core.destroy()});
   }
   resolveWeaponImpact(b,x,y,target){if(b.blast){for(const other of this.enemies){if(other!==target&&other.active&&Phaser.Math.Distance.Between(x,y,other.x,other.y)<b.blastRadius)this.hitEnemy(other,b.blastDamage);}this.blastEffect(x,y,b.blastRadius);}}
   blastEffect(x,y,radius){this.audio?.playEffect('explosion');const ring=this.add.circle(x,y,1,0xffa15c,.12).setStrokeStyle(2,0xffd18a,.85).setDepth(10);this.tweens.add({targets:ring,scale:radius,alpha:0,duration:420,ease:'Cubic.easeOut',onComplete:()=>ring.destroy()});this.playWaterBurst(x,y,radius*2,11,0xffa15c);}
@@ -960,7 +1026,7 @@ export class GameScene extends Phaser.Scene {
     this.updateEnemyHud(boss);
     this.bossHitEffect();
   }
-  destroyEnemy(e){if(!e.active)return;e.destroy();}
+  destroyEnemy(e){if(!e.active)return;this.hideEnemyHud(e);e.destroy();}
   damagePlayer(damage=10,invulnerabilitySeconds=1.1){
     if(this.playerInv>0||this.finished)return false;
     this.audio?.playEffect('hit');
@@ -1146,6 +1212,7 @@ export class GameScene extends Phaser.Scene {
   finish(won){
     if(this.finished)return;
     if(!won)this.audio?.playEffect('heroDeath');
+    const previousHighScore=window.CNK_HIGH_SCORE||0;
     this.finished=true;this.audio?.stopMusic();this.bossStateEvent?.remove(false);
     this.clearBossUltimateEvents();
     this.clearBossUltimateVisuals();
@@ -1163,8 +1230,8 @@ export class GameScene extends Phaser.Scene {
     this.bossRiverBlend?.destroy();
     this.bossBarBg?.setVisible(false);this.bossBar?.setVisible(false);this.bossHudArt?.setVisible(false);this.bossHudAngryArt?.setVisible(false);this.bossTitle?.setVisible(false);this.bossHealth?.setVisible(false);
     window.CNK_VSCODE?.postMessage({type:'score',score:this.score});
-    window.CNK_HIGH_SCORE=Math.max(window.CNK_HIGH_SCORE||0,this.score);
-    const result={won,score:this.score,time:this.elapsed};
+    window.CNK_HIGH_SCORE=Math.max(previousHighScore,this.score);
+    const result={won,score:this.score,time:this.elapsed,heroName:this.heroName,hp:this.hp,maxHp:this.maxHp,bossDefeated:won,isNewHighScore:this.score>previousHighScore};
     this.time.delayedCall(won&&this.anims.exists('undin-normal-defeat')?550:0,()=>this.scene.start('End',result));
   }
 }

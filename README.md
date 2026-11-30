@@ -47,7 +47,29 @@ Node.js and npm are required for development and packaging, not for playing an i
 
 ## Screenshots
 
-No gameplay screenshots are currently included in this project.
+### Title screen
+
+![Title screen — Enter the Drowned Village](./marketplace-screenshots/01-title-screen.png)
+
+Enter the Drowned Village.
+
+### Gameplay
+
+![Gameplay — Battle corrupted creatures in the Drowned Village](./marketplace-screenshots/02-gameplay.png)
+
+Battle corrupted creatures in the Drowned Village.
+
+### Boss encounter
+
+![Boss encounter — Face Undin, guardian of the Drowned Village](./marketplace-screenshots/03-undin-boss.png)
+
+Face Undin, guardian of the Drowned Village.
+
+### Run summary
+
+![Run summary — Survive the run, earn your score, and try again](./marketplace-screenshots/04-run-summary.png)
+
+Survive the run, earn your score, and try again.
 
 ## Credits and license
 

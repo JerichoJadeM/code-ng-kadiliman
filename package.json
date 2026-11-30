@@ -2,12 +2,16 @@
   "name": "code-ng-kadiliman",
   "displayName": "Code ng Kadiliman",
   "description": "A Philippine mythology-inspired arcade shooter that runs inside Visual Studio Code.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "jerichojademadolid",
   "license": "MIT",
   "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JerichoJadeM/code-ng-kadiliman.git"
+  },
   "engines": { "vscode": "^1.85.0" },
-  "categories": ["Games"],
+  "categories": ["Other"],
   "main": "./src/extension.js",
   "activationEvents": ["onCommand:codeNgKadiliman.startGame", "onCommand:codeNgKadiliman.resetHighScore"],
   "contributes": { "commands": [

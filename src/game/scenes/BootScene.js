@@ -60,7 +60,7 @@ export class BootScene extends Phaser.Scene {
       icon(x);
     });
     const ray=(x,cx,cy,dx,dy)=>x.lineBetween(cx,cy,cx+dx,cy+dy);
-    pendant('anting-multi',0x1bbce8,x=>{x.lineStyle(3,0xffffff,1);ray(x,32,37,0,-13);ray(x,32,37,0,13);ray(x,32,37,-12,0);ray(x,32,37,12,0);x.fillStyle(0xfff2bf,1);x.fillCircle(32,37,4);},'sun');
+    pendant('anting-multi',0x1bbce8,x=>{x.lineStyle(3,0xffffff,1);x.lineBetween(18,37,48,37);x.lineBetween(19,30,44,22);x.lineBetween(19,44,44,52);x.fillStyle(0xfff2bf,1);x.fillCircle(19,37,4);},'sun');
     pendant('anting-blast',0xff722d,x=>{x.fillStyle(0xffd361,1);x.fillTriangle(32,26,25,40,32,37);x.fillTriangle(32,26,39,40,32,37);x.fillStyle(0xfff1af,1);x.fillCircle(32,38,5);},'teardrop');
     pendant('anting-homing',0x47d7ff,x=>{x.lineStyle(3,0xffffff,1);ray(x,32,37,10,-10);ray(x,32,37,10,10);x.fillStyle(0xffe18b,1);x.fillTriangle(44,37,34,31,34,43);x.fillStyle(0xc9f8ff,1);x.fillCircle(32,37,4);},'diamond');
     pendant('anting-damage',0xffc342,x=>{x.lineStyle(4,0x71351c,1);x.lineBetween(25,31,38,31);x.lineBetween(38,31,29,38);x.lineBetween(29,38,38,38);x.lineBetween(38,38,26,46);x.fillStyle(0xfff2ae,1);x.fillCircle(23,31,2);},'sun');
@@ -69,7 +69,6 @@ export class BootScene extends Phaser.Scene {
     pendant('anting-shield',0x35b9ff,x=>{const p=[point(32,29),point(39,33),point(38,42),point(32,48),point(26,42),point(25,33)];x.fillStyle(0xdaf8ff,1);x.fillPoints(p,true);x.lineStyle(2,0xffffff,1);x.strokePoints(p,true);},'shield');
     pendant('anting-heart',0xff5578,x=>{x.fillStyle(0xffdce7,1);x.fillCircle(28,35,4);x.fillCircle(36,35,4);x.fillTriangle(24,36,40,36,32,47);},'heart');
     pendant('anting-score',0xffc343,x=>{x.lineStyle(3,0x704316,1);x.strokeCircle(32,37,8);x.fillStyle(0xfff0a4,1);x.fillCircle(32,37,3);x.lineStyle(2,0xfff0a4,1);ray(x,32,37,0,-12);},'sun');
-    pendant('anting-freeze',0x57dfff,x=>{x.lineStyle(2,0xeaffff,1);for(let a=0;a<3;a++){const an=a*Math.PI/3;const dx=Math.cos(an)*11,dy=Math.sin(an)*11;ray(x,32,37,dx,dy);ray(x,32,37,-dx,-dy);}x.fillStyle(0xffffff,1);x.fillCircle(32,37,3);},'diamond');
     make('octopus',x=>{
       const tentacles=[
         [[25,40],[14,43],[10,51],[15,55]],[[30,43],[23,52],[22,61],[28,62]],
