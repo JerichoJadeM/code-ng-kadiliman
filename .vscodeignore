@@ -1,0 +1,15 @@
+.vscode/**
+src/game/**
+esbuild.js
+node_modules/**
+*.map
+.gitignore
+package-lock.json
+media/artwork/Moonlit Tropical Lagoon Village.png
+media/sprites/ARTWORK_SPEC.md
+media/sprites/bolt.png
+media/sprites/firefly.png
+media/sprites/fish.png
+media/sprites/frog.png
+media/sprites/spirit.png
+media/sprites/undin.png

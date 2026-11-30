@@ -1,0 +1,24 @@
+{
+  "name": "code-ng-kadiliman",
+  "displayName": "Code ng Kadiliman",
+  "description": "A Philippine mythology-inspired arcade shooter that runs inside Visual Studio Code.",
+  "version": "0.2.0",
+  "publisher": "jerichojademadolid",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Games"],
+  "main": "./src/extension.js",
+  "activationEvents": ["onCommand:codeNgKadiliman.startGame", "onCommand:codeNgKadiliman.resetHighScore"],
+  "contributes": { "commands": [
+    { "command": "codeNgKadiliman.startGame", "title": "Code ng Kadiliman: Start Game" },
+    { "command": "codeNgKadiliman.resetHighScore", "title": "Code ng Kadiliman: Reset High Score" }
+  ]},
+  "scripts": {
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "package": "npm run compile && vsce package"
+  },
+  "dependencies": { "phaser": "^3.90.0" },
+  "devDependencies": { "esbuild": "^0.25.0", "@vscode/vsce": "^3.2.0" }
+}
