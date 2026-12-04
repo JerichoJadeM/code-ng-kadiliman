@@ -1,6 +1,6 @@
-# Code ng Kadiliman
+# Code ng Kadiliman Game
 
-Code ng Kadiliman is a Philippine mythology-inspired arcade shooter, also branded as **ALAMAT: NIGHTFALL**, that runs in a Visual Studio Code Webview. The game runtime and its assets are bundled locally; it does not load game code or assets from a CDN.
+A Philippine mythology-inspired arcade shooter game that runs inside Visual Studio Code. Also branded as **ALAMAT: NIGHTFALL**, the game runs in a Visual Studio Code Webview. The game runtime and its assets are bundled locally; it does not load game code or assets from a CDN.
 
 ## Game features
 
@@ -28,7 +28,7 @@ Start a run from the game menu. Move around the play area, fire at enemies, coll
 Install **Code ng Kadiliman** from the Visual Studio Code Marketplace when it is published. To install a locally built VSIX:
 
 ```powershell
-code --install-extension .\code-ng-kadiliman-0.2.0.vsix
+code --install-extension .\code-ng-kadiliman-0.3.1.vsix
 ```
 
 ## How to launch
@@ -73,6 +73,6 @@ Survive the run, earn your score, and try again.
 
 ## Credits and license
 
-The package metadata and the [LICENSE](./LICENSE) file declare the MIT License. The project owner's provenance confirmation, documented in [ASSET_PROVENANCE.md](./ASSET_PROVENANCE.md), states that the artwork and extension icon were generated using ChatGPT for Code ng Kadiliman. This provenance record is based on the owner's confirmation; it does not independently establish copyright ownership, licensing rights, or freedom from legal restrictions.
+Code ng Kadiliman project materials are identified by **Jericho Jade Madolid** as his property. The project is available for personal, non-commercial use only; modification, redistribution, and commercial use require prior written permission. See [LICENSE](./LICENSE) for terms and [ASSET_PROVENANCE.md](./ASSET_PROVENANCE.md) for the owner's rights statement. Third-party components remain subject to their own licenses.
 
 Third-party runtime dependency license texts and notices are documented in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
