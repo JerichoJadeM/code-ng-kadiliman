@@ -13,15 +13,30 @@ class GamePanel {
     this.panel.onDidDispose(() => { this.panel = undefined; });
     this.panel.webview.onDidReceiveMessage(async message => {
       try {
-        if (message.type === 'score' && Number.isFinite(message.score)) {
+        if (message.type === 'score' && Number.isFinite(message.score) && message.score >= 0) {
+          const score = Math.floor(message.score);
           const old = context.globalState.get('highScore', 0);
-          if (message.score > old) await context.globalState.update('highScore', message.score);
-          this.panel?.webview.postMessage({ type: 'highScore', score: Math.max(old, message.score) });
-        } else if (message.type === 'ready') this.panel?.webview.postMessage({ type: 'highScore', score: context.globalState.get('highScore', 0) });
+          const previousScores = context.globalState.get('highScores', []);
+          const highScores = (Array.isArray(previousScores) ? previousScores : [])
+            .filter(entry => entry && typeof entry.name === 'string' && Number.isFinite(entry.score) && entry.score >= 0)
+            .concat({ name: typeof message.heroName === 'string' && message.heroName.trim() ? message.heroName.trim().slice(0, 24) : 'Unknown Hero', score })
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 10);
+          if (score > old) await context.globalState.update('highScore', score);
+          await context.globalState.update('highScores', highScores);
+          this.panel?.webview.postMessage({ type: 'highScore', score: Math.max(old, score), highScores });
+        } else if (message.type === 'ready') {
+          const highScores = context.globalState.get('highScores', []);
+          this.panel?.webview.postMessage({
+            type: 'highScore',
+            score: context.globalState.get('highScore', 0),
+            highScores: Array.isArray(highScores) ? highScores : []
+          });
+        }
       } catch { vscode.window.showErrorMessage('Code ng Kadiliman could not save the score.'); }
     });
   }
-  static notifyHighScoreReset() { this.panel?.webview.postMessage({ type: 'highScore', score: 0 }); }
+  static notifyHighScoreReset() { this.panel?.webview.postMessage({ type: 'highScore', score: 0, highScores: [] }); }
   static html(webview, context) {
     const nonce = Array.from({length: 32}, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'.charAt(Math.floor(Math.random()*62))).join('');
     const script = webview.asWebviewUri(vscode.Uri.file(path.join(context.extensionPath, 'dist', 'game.js')));
@@ -73,7 +88,7 @@ class GamePanel {
       })
       .filter(entry => entry && entry[0]);
     const gameConfig = JSON.stringify({ devtesting: properties.some(([key, value]) => key === 'devtesting' && value === 'true') });
-    return `<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'none';"><link rel="stylesheet" href="${css}"></head><body><div id="game-root"></div><script nonce="${nonce}">window.CNK_VSCODE = acquireVsCodeApi(); window.CNK_HIGH_SCORE = ${context.globalState.get('highScore',0)}; window.CNK_SPRITE_URLS = ${spriteData}; window.CNK_GAME_CONFIG = ${gameConfig};</script><script nonce="${nonce}" src="${script}"></script></body></html>`;
+    return `<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'none';"><link rel="stylesheet" href="${css}"></head><body><div id="game-root"></div><script nonce="${nonce}">window.CNK_VSCODE = acquireVsCodeApi(); window.CNK_HIGH_SCORE = ${context.globalState.get('highScore',0)}; window.CNK_HIGH_SCORES = []; window.CNK_SPRITE_URLS = ${spriteData}; window.CNK_GAME_CONFIG = ${gameConfig};</script><script nonce="${nonce}" src="${script}"></script></body></html>`;
   }
 }
 module.exports = { GamePanel };

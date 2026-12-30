@@ -21,6 +21,19 @@ export class BootScene extends Phaser.Scene {
     this.load.on('loaderror', file => console.error(`Could not load game sprite "${file.key}" from ${file.src}.`));
   }
   create(){
+    if(this.textures.exists('tagabantay')&&!this.textures.exists('tagabantay-dialogue')){
+      const source=this.textures.get('tagabantay').getSourceImage();
+      const portrait=this.textures.createCanvas('tagabantay-dialogue',64,64);
+      const context=portrait.getContext();
+      context.clearRect(0,0,64,64);
+      context.save();
+      context.beginPath();
+      context.arc(32,32,31,0,Math.PI*2);
+      context.clip();
+      context.drawImage(source,48,0,76,76,0,0,64,64);
+      context.restore();
+      portrait.refresh();
+    }
     if (this.textures.exists('tagabantay')) {
       this.anims.create({key:'fly',frames:this.anims.generateFrameNumbers('tagabantay',{start:0,end:3}),frameRate:9,repeat:-1});
     }

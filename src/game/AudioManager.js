@@ -2,6 +2,7 @@ export class AudioManager {
     constructor() {
         this.enabled = true;
         this.musicStep = 0;
+        this.musicMode = undefined;
         this.musicTimer = undefined;
         this.effectTimers = [];
         this.disposed = false;
@@ -90,6 +91,19 @@ export class AudioManager {
             this.tone(720, .3, 'sine', .025, 150);
             return;
         }
+        if (name === 'agimat') {
+            this.noise(.48, .035, 2100);
+            this.tone(110, .42, 'triangle', .03, 440);
+            this.scheduleTones([[392, .2, 'sine', .025, 587], [523, .28, 'triangle', .022, 784], [784, .38, 'sine', .02, 1046]], 90);
+            return;
+        }
+        if (name === 'ultimateImpact') {
+            const pitch = detail === 'frog' ? 92 : detail === 'octopus' ? 128 : 168;
+            this.noise(.16, .055, detail === 'fish' ? 1500 : 1000);
+            this.tone(pitch, .24, 'sawtooth', .045, pitch * .32);
+            this.tone(pitch * 3.5, .09, 'triangle', .018, pitch * 1.2);
+            return;
+        }
         if (name === 'enemyDeath') {
             if (detail === 'frog') {
                 this.tone(210, .18, 'sawtooth', .035, 72);
@@ -154,17 +168,34 @@ export class AudioManager {
             this.tone(820, .16, 'sine', .016, 520);
         }
     }
-    startMusic() {
-        if (this.disposed || this.musicTimer || !this.getContext())
+    startMusic(mode = this.musicMode || 'gameplay') {
+        if (this.disposed || !this.getContext())
             return;
-        const notes = [164.81, 196, 220, 196, 146.83, 174.61, 196, 174.61];
+        if (this.musicTimer && this.musicMode === mode)
+            return;
+        if (this.musicTimer)
+            clearInterval(this.musicTimer);
+        if (this.musicMode !== mode)
+            this.musicStep = 0;
+        this.musicMode = mode;
+        const patterns = {
+            gameplay: { notes: [164.81, 196, 220, 196, 146.83, 174.61, 196, 174.61], interval: 620, duration: .58, type: 'sine', volume: .008, bassEvery: 4, bassDuration: 1.8, bassVolume: .012 },
+            cinematic: { notes: [110, 146.83, 164.81, 146.83, 98, 130.81, 146.83, 130.81], interval: 760, duration: .72, type: 'triangle', volume: .012, bassEvery: 2, bassDuration: 1.4, bassVolume: .01 },
+            warning: { notes: [110, 146.83, 164.81, 220, 196, 164.81], interval: 390, duration: .35, type: 'triangle', volume: .014, bassEvery: 2, bassDuration: .52, bassVolume: .012 },
+            battle: { notes: [110, 130.81, 146.83, 174.61, 164.81, 146.83, 130.81, 98], interval: 250, duration: .22, type: 'sawtooth', volume: .009, bassEvery: 1, bassDuration: .32, bassVolume: .012, octaveEvery: 2 },
+            victory: { notes: [196, 246.94, 293.66, 392, 329.63, 293.66, 246.94, 293.66], interval: 500, duration: .46, type: 'sine', volume: .014, bassEvery: 4, bassDuration: 1.1, bassVolume: .01 },
+            defeat: { notes: [110, 98, 82.41, 73.42, 82.41, 98], interval: 690, duration: .64, type: 'triangle', volume: .014, bassEvery: 2, bassDuration: 1.4, bassVolume: .012 }
+        };
+        const pattern = patterns[mode] || patterns.gameplay;
         this.musicTimer = setInterval(() => {
-            const note = notes[this.musicStep % notes.length];
-            this.tone(note, .58, 'sine', .008);
-            if (this.musicStep % 4 === 0)
-                this.tone(note / 2, 1.8, 'triangle', .012);
-            this.musicStep++;
-        }, 620);
+            const step = this.musicStep++;
+            const note = pattern.notes[step % pattern.notes.length];
+            this.tone(note, pattern.duration, pattern.type, pattern.volume);
+            if (pattern.bassEvery && step % pattern.bassEvery === 0)
+                this.tone(note / 2, pattern.bassDuration, 'triangle', pattern.bassVolume);
+            if (pattern.octaveEvery && step % pattern.octaveEvery === 0)
+                this.tone(note * 2, .11, 'square', .004, note * 1.6);
+        }, pattern.interval);
     }
     pauseMusic() {
         if (this.musicTimer) {
@@ -175,6 +206,7 @@ export class AudioManager {
     stopMusic() {
         this.pauseMusic();
         this.musicStep = 0;
+        this.musicMode = undefined;
     }
     dispose() {
         this.stopMusic();

@@ -29,16 +29,37 @@ const BOSS_ULTIMATE_DAMAGE=9.1;
 const BOSS_ULTIMATE_DAMAGE_INTERVAL_MS=260;
 const BOSS_ULTIMATE_INVULNERABILITY_SECONDS=.24;
 const HERO_MAX_HP=100;
+const HP_CLEAR_BONUS_PER_POINT=50;
+const CLEAR_TIME_TARGET_SECONDS=220;
+const CLEAR_TIME_BONUS_PER_SECOND=50;
 const ENEMY_DAMAGE={fish:8,frog:14,octopus:11};
 const BOSS_DAMAGE_BY_PHASE={1:10,2:12,3:15};
 const ENEMY_NAMES={fish:'Wicked Fish',frog:'Demon Frog',octopus:'Corrupted Octopus',boss:'Undin'};
 const BOSS_ULTIMATE_RECOVERY_MS=300;
 const BOSS_ULTIMATE_BEAM_HEIGHT=320;
 const BOSS_ULTIMATE_BEAM_HIT_HALF_HEIGHT=78;
-const BOSS_APPEARANCE_TIME=90;
+const BOSS_APPEARANCE_TIME=150;
 const BOSS_TEST_APPEARANCE_TIME=60;
 const ENEMY_HP={fish:18,frog:25,octopus:35};
 const BOSS_WARNING_DURATION_MS=2400;
+const INTRO_DIALOGUE=[
+  ['HERO','What happened here?'],
+  ['HERO','Hello? Is anybody here? Are you alive?'],
+  ['SANTELMO','H... help...'],
+  ['HERO','Hold on! What happened to you?'],
+  ['SANTELMO','The water... it turned against us...'],
+  ['HERO','Who did this? Was it another creature?'],
+  ['SANTELMO','No... not at first...'],
+  ['SANTELMO','Something... came from beneath the river... an endless darkness...'],
+  ['HERO','Darkness? What do you mean?'],
+  ['SANTELMO','It whispered... it promised power... and then it took everything...'],
+  ['SANTELMO','The Undin... our guardian... it tried to fight...'],
+  ['SANTELMO','But it was swallowed... by the shadow...'],
+  ['HERO','Where is it now?'],
+  ['SANTELMO','It... is coming...'],
+  ['SANTELMO','Do not let it touch you...'],
+  ['SANTELMO','The shadow... spreads through everything it devours...']
+];
 const POWERUPS = [
   {id:'multi',name:'MULTI SHOT',desc:'Fire three shots; one upgrade increases the volley to five',texture:'anting-multi',kind:'weapon'},
   {id:'blast',name:'ALAB NG AGIMAT',desc:'Explosive shot; does not stack',texture:'anting-blast',kind:'weapon'},
@@ -58,10 +79,14 @@ export class GameScene extends Phaser.Scene {
   }
   create(){
     this.devTesting=window.CNK_GAME_CONFIG?.devtesting===true;
-    const bossAppearanceTime=this.devTesting?BOSS_TEST_APPEARANCE_TIME:BOSS_APPEARANCE_TIME;
-    this.bossWarningStartTime=bossAppearanceTime-BOSS_WARNING_DURATION_MS/1000;
-    this.score=0;this.elapsed=0;this.playerInv=0;this.maxHp=HERO_MAX_HP;this.hp=HERO_MAX_HP;this.weapons=[];this.weaponLevels={multi:0,homing:0,pierce:0};this.damageLevel=0;this.speedLevel=0;this.shield=0;this.ultimateUses=3;this.ultimateActive=false;this.fireTimer=0;this.homingTimer=HOMING_FIRE_INTERVALS[0];this.spawnTimer=0;this.pickupTimer=8;this.boss=null;this.bossWarning=false;this.paused=false;this.finished=false;this.lastHitEnemy=undefined;
+    this.introStartTime=this.devTesting?BOSS_TEST_APPEARANCE_TIME:BOSS_APPEARANCE_TIME;
+    this.score=0;this.elapsed=0;this.playerInv=0;this.maxHp=HERO_MAX_HP;this.hp=HERO_MAX_HP;this.weapons=[];this.weaponLevels={multi:0,homing:0,pierce:0};this.damageLevel=0;this.speedLevel=0;this.shield=0;this.ultimateUses=3;this.ultimateActive=false;this.fireTimer=0;this.homingTimer=HOMING_FIRE_INTERVALS[0];this.spawnTimer=0;this.pickupTimer=8;this.boss=null;this.bossWarning=false;this.paused=false;this.finished=false;this.defeatCinematicStarted=false;this.lastHitEnemy=undefined;
     this.bossUltimateEvents=[];
+    this.introActive=false;
+    this.introTriggered=false;
+    this.introBackgroundElapsed=0;
+    this.introLineIndex=-1;
+    this.introPhase='inactive';
     this.audio=new AudioManager();
     this.enemies=[];this.bullets=[];this.enemyBullets=[];this.pickups=[];this.effects=[];this.bg=[];
     this.makeBackground();
@@ -78,6 +103,7 @@ export class GameScene extends Phaser.Scene {
     this.createCombatHud();
     this.scoreHud=this.add.text(16,5,'',{fontFamily:'monospace',fontSize:'13px',fontStyle:'bold',color:'#eaf8ff'}).setScrollFactor(0).setDepth(105);
     this.timeHud=this.add.text(this.scale.width/2,1,'',{fontFamily:'monospace',fontSize:'26px',fontStyle:'bold',color:'#ffffff'}).setOrigin(.5,0).setScrollFactor(0).setDepth(105);
+    this.stageHud=this.add.text(this.scale.width/2,34,'STAGE 1: DROWNED VILLAGE',{fontFamily:'monospace',fontSize:'10px',fontStyle:'bold',color:'#73e5f1',letterSpacing:1}).setOrigin(.5,0).setScrollFactor(0).setDepth(105);
     this.createPauseButton();
     this.tipPanel=this.add.container(this.scale.width/2,170).setDepth(110).setAlpha(0).setScale(.9);
     this.tipPanel.add(this.add.rectangle(0,0,410,58,0x071725,.94).setStrokeStyle(2,0xe6b85d,.95));
@@ -94,9 +120,8 @@ export class GameScene extends Phaser.Scene {
     this.bossHealth=this.add.text(0,0,'',{fontFamily:'monospace',fontSize:'12px',fontStyle:'bold',color:'#ffffff'}).setOrigin(1,.5).setDepth(102).setVisible(false);
     this.layoutBossBar(this.scale.width);
     this.input.keyboard.on('keydown-P',()=>this.togglePause());this.input.keyboard.on('keydown-ESC',()=>this.togglePause());
-    this.scale.on('resize',s=>{this.physics.world.setBounds(0,0,s.width,s.height);this.layoutHud(s.width);this.layoutCombatHud(s.width,s.height);this.layoutBossBar(s.width);this.tipPanel?.setPosition(s.width/2,170);this.resizeBackground(s.width,s.height);});
+    this.scale.on('resize',s=>{this.physics.world.setBounds(0,0,s.width,s.height);this.layoutHud(s.width);this.layoutCombatHud(s.width,s.height);this.layoutBossBar(s.width);this.tipPanel?.setPosition(s.width/2,170);this.resizeBackground(s.width,s.height);this.layoutIntroCinematic(s.width,s.height);});
     this.cameras.main.setBounds(0,0,this.scale.width,this.scale.height);
-    this.showTip('Collect the floating ANTING-ANTING!');
   }
   makeBackground(){
     const w=this.scale.width,h=this.scale.height;
@@ -172,6 +197,7 @@ export class GameScene extends Phaser.Scene {
     this.pauseButton?.setPosition(width-30,34);
     this.scoreHud?.setPosition(16,5);
     this.timeHud?.setPosition(width/2,1);
+    this.stageHud?.setPosition(width/2,34);
   }
   hpColor(ratio){return ratio>.6?0x55df83:ratio>.3?0xffd34e:0xff566b;}
   updateHeroHud(){
@@ -202,7 +228,7 @@ export class GameScene extends Phaser.Scene {
   }
   
   updateBackground(dt){
-    const progress=Phaser.Math.Clamp(this.elapsed/BOSS_APPEARANCE_TIME,0,1);
+    const progress=Phaser.Math.Clamp((this.introBackgroundElapsed+this.elapsed)/this.introStartTime,0,1);
     const totalWidth=2172*3*this.bgScale;
     const scrollDistance=totalWidth-this.scale.width;
     const offset=scrollDistance*progress;
@@ -213,6 +239,315 @@ export class GameScene extends Phaser.Scene {
     this.grassOverlay?.setX(-offset);
   }
 
+  startIntroCinematic(){
+    if(this.introActive||this.introTriggered||this.boss)return;
+    this.introTriggered=true;
+    this.introActive=true;
+    this.introPhase='arrival';
+    this.audio?.startMusic('cinematic');
+    const width=this.scale.width,height=this.scale.height;
+    this.player.body?.setEnable(false);
+    for(const bullet of [...this.bullets])this.removeBullet(bullet);
+    for(const bullet of this.enemyBullets){bullet.trail?.destroy();bullet.destroy();}
+    this.enemyBullets=[];
+    for(const enemy of [...this.enemies])this.destroyEnemy(enemy);
+    for(const pickup of this.pickups){
+      pickup.sprite.destroy();
+      pickup.glow?.destroy();
+      pickup.ring?.destroy();
+    }
+    this.pickups=[];
+    this.shieldAura?.setVisible(false);
+    this.tipHideEvent?.remove(false);
+    this.tweens.killTweensOf(this.tipPanel);
+    this.tipPanel?.setVisible(false);
+    this.heroHudPanel?.setVisible(false);
+    this.scoreHud?.setVisible(false);
+    this.timeHud?.setVisible(false);
+    this.stageHud?.setVisible(false);
+    this.pauseButton?.setVisible(false);
+    this.player.setPosition(-this.player.displayWidth*.7,height*.56);
+    if(this.anims.exists('tagabantay-idle'))this.player.anims.play('tagabantay-idle',true);
+    else if(this.anims.exists('fly'))this.player.anims.play('fly',true);
+    this.introRain=Array.from({length:34},()=>this.add.rectangle(
+      Phaser.Math.Between(0,width),
+      Phaser.Math.Between(0,height),
+      1,
+      Phaser.Math.Between(8,17),
+      0x9bcbd5,
+      Phaser.Math.FloatBetween(.12,.28)
+    ).setRotation(-.16).setDepth(8));
+    this.introDialoguePanel=this.add.container(width/2,height-93).setDepth(145).setAlpha(0);
+    this.introDialoguePlate=this.add.rectangle(0,0,Math.max(180,Math.min(760,width-36)),104,0x061521,.94).setStrokeStyle(2,0x56cddd,.82);
+    this.introDialoguePanel.add(this.introDialoguePlate);
+    this.introPortrait=this.createDialoguePortrait('HERO').setPosition(-Math.max(180,Math.min(760,width-36))/2+47,-3);
+    this.introSpeaker=this.add.text(-Math.max(180,Math.min(760,width-36))/2+84,-34,'',{
+      fontFamily:'Segoe UI, Arial, sans-serif',fontSize:'12px',fontStyle:'bold',color:'#7be5f2',letterSpacing:2
+    });
+    this.introDialogue=this.add.text(-Math.max(180,Math.min(760,width-36))/2+84,-7,'',{
+      fontFamily:'Segoe UI, Arial, sans-serif',fontSize:'16px',color:'#f2f7f8',wordWrap:{width:Math.max(100,Math.min(610,width-145))}
+    });
+    this.introContinue=this.add.text(Math.max(180,Math.min(760,width-36))/2-18,39,'ENTER / CLICK  ·  ESC TO SKIP',{
+      fontFamily:'monospace',fontSize:'10px',fontStyle:'bold',color:'#a8cbd1'
+    }).setOrigin(1,.5);
+    this.introDialoguePanel.add([this.introPortrait,this.introSpeaker,this.introDialogue,this.introContinue]);
+    this.introSurvivor=this.createSantelmo(width*.75,height*.77).setVisible(false);
+    this.introCorruption=[];
+    for(let index=0;index<4;index++){
+      const mote=this.add.circle(width*.75+Phaser.Math.Between(-38,38),height*.75+Phaser.Math.Between(-6,24),Phaser.Math.Between(5,10),0x172d2b,.36).setDepth(5).setVisible(false);
+      this.introCorruption.push(mote);
+    }
+    this.introKeyHandler=event=>{
+      if(event.key==='Escape'){
+        event.preventDefault();
+        this.skipIntroCinematic();
+      }else if(event.key==='Enter'||event.key===' '){
+        event.preventDefault();
+        this.advanceIntroDialogue();
+      }
+    };
+    this.introPointerHandler=()=>this.advanceIntroDialogue();
+    this.input.keyboard.on('keydown',this.introKeyHandler);
+    this.input.on('pointerdown',this.introPointerHandler);
+    this.events.once('shutdown',()=>this.clearIntroCinematic());
+    this.tweens.add({
+      targets:this.player,
+      x:145,
+      duration:2100,
+      ease:'Sine.easeOut',
+      onComplete:()=>{
+        this.introPhase='dialogue';
+        this.advanceIntroDialogue();
+      }
+    });
+  }
+  layoutIntroCinematic(width,height){
+    if(!this.introDialoguePanel)return;
+    const panelWidth=Math.max(180,Math.min(760,width-36));
+    this.introDialoguePanel.setPosition(width/2,height-99);
+    this.introDialoguePlate?.setSize(panelWidth,104);
+    this.introPortrait?.setPosition(-panelWidth/2+47,-3);
+    this.introSpeaker?.setPosition(-panelWidth/2+84,-34);
+    this.introDialogue?.setPosition(-panelWidth/2+84,-7).setWordWrapWidth(Math.max(100,panelWidth-145));
+    this.introContinue?.setPosition(panelWidth/2-18,39);
+    this.introSurvivor?.setPosition(width*.75,height*.77);
+    this.introRain?.forEach(drop=>{
+      if(drop.x>width)drop.x=Phaser.Math.Between(0,width);
+      if(drop.y>height)drop.y=Phaser.Math.Between(-20,0);
+    });
+    this.introBossTitle?.setPosition(width/2,height*.24);
+  }
+  createDialoguePortrait(speaker){
+    const portrait=this.add.container(0,0);
+    const santelmo=speaker==='SANTELMO';
+    const colors=santelmo
+      ?{background:0x123843,ring:0x8efff5,glow:0x49dce5,detail:0xd1ffff}
+      :{background:0x18384b,ring:0x78e8f2,glow:0x6ad6e2,detail:0xffd77a};
+    const art=this.add.graphics();
+    art.fillStyle(colors.background,.98).fillCircle(0,0,28);
+    art.lineStyle(2.5,colors.ring,.96).strokeCircle(0,0,28);
+    portrait.add(art);
+    if(santelmo){
+      art.fillStyle(0x47dce3,.18).fillCircle(0,0,23);
+      art.fillStyle(0x2fbac8,.9);
+      art.fillPoints([
+        new Phaser.Geom.Point(0,-23),new Phaser.Geom.Point(14,-7),
+        new Phaser.Geom.Point(12,8),new Phaser.Geom.Point(5,18),
+        new Phaser.Geom.Point(-5,19),new Phaser.Geom.Point(-14,7),
+        new Phaser.Geom.Point(-12,-8)
+      ],true);
+      art.fillStyle(0xc3ffff,.95);
+      art.fillPoints([
+        new Phaser.Geom.Point(0,-14),new Phaser.Geom.Point(7,-3),
+        new Phaser.Geom.Point(5,8),new Phaser.Geom.Point(0,14),
+        new Phaser.Geom.Point(-6,7),new Phaser.Geom.Point(-6,-3)
+      ],true);
+      art.fillStyle(0x17414c,1).fillCircle(-3,-1,1.7).fillCircle(4,-1,1.7);
+      art.lineStyle(1.6,0x17414c,.9).beginPath().arc(.5,3,3,Math.PI*.18,Math.PI*.82,false).strokePath();
+      art.fillStyle(colors.detail,.9).fillCircle(-16,10,2).fillCircle(15,-12,1.7);
+    }else{
+      const hero=this.add.image(0,0,'tagabantay-dialogue').setDisplaySize(54,54);
+      portrait.add(hero);
+    }
+    const rim=this.add.circle(0,0,30,0xffffff,0).setStrokeStyle(1,colors.detail,.7);
+    portrait.add(rim);
+    portrait.setData('speaker',speaker);
+    return portrait;
+  }
+  createSantelmo(x,y){
+    const spirit=this.add.container(x,y).setDepth(5);
+    const glow=this.add.circle(0,0,40,0x54e8ef,.12);
+    const halo=this.add.ellipse(0,19,76,20,0x35dce5,.08).setStrokeStyle(2,0x9bffff,.54);
+    const outerFlame=this.add.graphics();
+    outerFlame.fillStyle(0x35cbd5,.86);
+    outerFlame.fillPoints([
+      new Phaser.Geom.Point(0,-38),new Phaser.Geom.Point(20,-12),
+      new Phaser.Geom.Point(18,10),new Phaser.Geom.Point(9,25),
+      new Phaser.Geom.Point(0,30),new Phaser.Geom.Point(-12,21),
+      new Phaser.Geom.Point(-19,6),new Phaser.Geom.Point(-16,-13)
+    ],true);
+    outerFlame.lineStyle(2,0xb9ffff,.85).strokePoints([
+      new Phaser.Geom.Point(0,-38),new Phaser.Geom.Point(20,-12),
+      new Phaser.Geom.Point(18,10),new Phaser.Geom.Point(9,25),
+      new Phaser.Geom.Point(0,30),new Phaser.Geom.Point(-12,21),
+      new Phaser.Geom.Point(-19,6),new Phaser.Geom.Point(-16,-13)
+    ],true);
+    const core=this.add.graphics();
+    core.fillStyle(0xa2ffff,.92);
+    core.fillPoints([
+      new Phaser.Geom.Point(0,-21),new Phaser.Geom.Point(10,-5),
+      new Phaser.Geom.Point(7,10),new Phaser.Geom.Point(0,19),
+      new Phaser.Geom.Point(-8,9),new Phaser.Geom.Point(-9,-5)
+    ],true);
+    core.fillStyle(0x143d4d,.9).fillCircle(-4,-3,2.4).fillCircle(5,-3,2.4);
+    const wispLeft=this.add.ellipse(-20,2,10,28,0x64f5f1,.7).setRotation(-.48);
+    const wispRight=this.add.ellipse(19,-7,9,23,0x87ffff,.62).setRotation(.52);
+    spirit.add([glow,halo,outerFlame,core,wispLeft,wispRight]);
+    spirit.glow=glow;
+    spirit.halo=halo;
+    spirit.wisps=[wispLeft,wispRight];
+    const orbit=this.add.container();
+    const sparks=[0,1,2].map(index=>
+      this.add.star(0,0,4,index===1?2:1.4,index===1?5:3,index===1?0xd5ffff:0x74f9f2)
+        .setPosition(Math.cos(index*Math.PI*2/3)*29,Math.sin(index*Math.PI*2/3)*23)
+        .setAlpha(index===1?.95:.68)
+    );
+    orbit.add(sparks);
+    spirit.add(orbit);
+    spirit.orbit=orbit;
+    this.tweens.add({targets:spirit,y:y-9,angle:3,duration:720,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.tweens.add({targets:glow,scale:1.38,alpha:.28,duration:520,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.tweens.add({targets:halo,scaleX:1.18,alpha:.22,duration:620,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.tweens.add({targets:[wispLeft,wispRight],scaleY:1.2,duration:260,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.tweens.add({targets:orbit,angle:360,duration:4200,repeat:-1,ease:'Linear'});
+    return spirit;
+  }
+  advanceIntroDialogue(){
+    if(!this.introActive||this.introPhase!=='dialogue')return;
+    this.introDialogueEvent?.remove(false);
+    this.introDialogueEvent=undefined;
+    this.introLineIndex++;
+    if(this.introLineIndex>=INTRO_DIALOGUE.length){
+      this.beginUndinReveal();
+      return;
+    }
+    const [speaker,line]=INTRO_DIALOGUE[this.introLineIndex];
+    this.introPortrait?.destroy();
+    const panelWidth=Math.max(180,Math.min(760,this.scale.width-36));
+    this.introPortrait=this.createDialoguePortrait(speaker).setPosition(-panelWidth/2+47,-3);
+    this.introDialoguePanel.add(this.introPortrait);
+    this.introSpeaker.setText(speaker);
+    this.introSpeaker.setColor(speaker==='HERO'?'#7be5f2':'#a8ffff');
+    this.introDialogue.setText(line);
+    this.introDialoguePanel.setAlpha(1);
+    if(this.introLineIndex===2){
+      this.introSurvivor.setVisible(true).setAlpha(0);
+      this.tweens.add({targets:this.introSurvivor,alpha:1,duration:550,ease:'Sine.easeOut'});
+      for(const mote of this.introCorruption){
+        mote.setVisible(true);
+        this.tweens.add({targets:mote,alpha:.12,scale:1.6,duration:900,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+      }
+      this.startIntroWaterRipples();
+    }
+    if(this.introLineIndex===13){
+      this.cameras.main.shake(320,.002);
+      this.audio?.playEffect('warning');
+      this.introRipples?.forEach(ripple=>{
+        this.tweens.killTweensOf(ripple);
+        this.tweens.add({targets:ripple,scaleX:2.5,scaleY:1.5,duration:420,yoyo:true,repeat:2,ease:'Sine.easeInOut'});
+      });
+    }
+    this.introDialogueEvent=this.time.delayedCall(2600,()=>this.advanceIntroDialogue());
+  }
+  startIntroWaterRipples(){
+    const x=this.scale.width*.75,y=this.scale.height*.8;
+    this.introRipples=[];
+    for(let index=0;index<3;index++){
+      const ripple=this.add.ellipse(x,y,54+index*20,12+index*3,0x163b42,0)
+        .setStrokeStyle(2,index===1?0x46777a:0x345f64,.62)
+        .setDepth(6);
+      this.introRipples.push(ripple);
+      this.tweens.add({targets:ripple,scaleX:1.8,alpha:0,duration:1550,delay:index*470,repeat:-1,ease:'Sine.easeOut'});
+    }
+  }
+  beginUndinReveal(){
+    if(!this.introActive||this.introPhase==='reveal')return;
+    this.introPhase='reveal';
+    this.tweens.killTweensOf(this.player);
+    this.player.setX(145);
+    this.introDialogueEvent?.remove(false);
+    this.introDialoguePanel.setAlpha(0);
+    this.introSurvivor?.setAlpha(1);
+    this.tweens.add({targets:this.introSurvivor,alpha:0,duration:950,ease:'Sine.easeIn'});
+    for(const mote of this.introCorruption||[])this.tweens.add({targets:mote,alpha:0,duration:700,onComplete:()=>mote.destroy()});
+    this.tweens.add({targets:this.introRipples||[],alpha:0,duration:700});
+    this.cameras.main.shake(620,.008);
+    this.audio?.playEffect('surge');
+    this.playWaterBurst(this.scale.width*.78,this.scale.height*.63,260,12,0x3a9dae);
+    const panel=this.add.container(this.scale.width/2,this.scale.height*.2).setDepth(150).setAlpha(0);
+    panel.add(this.add.rectangle(0,0,430,78,0x061521,.9).setStrokeStyle(2,0x59d9e9,.9));
+    panel.add(this.add.text(0,-14,'THE WATER STIRS',{fontFamily:'Segoe UI, Arial, sans-serif',fontSize:'25px',fontStyle:'bold',color:'#ff8794',letterSpacing:2}).setOrigin(.5));
+    panel.add(this.add.text(0,20,'Something moves beneath the lake',{fontFamily:'Segoe UI, Arial, sans-serif',fontSize:'14px',fontStyle:'italic',color:'#d0e9ed'}).setOrigin(.5));
+    this.introBossTitle=panel;
+    this.tweens.add({targets:panel,alpha:1,y:this.scale.height*.24,duration:420,ease:'Cubic.easeOut'});
+    this.time.delayedCall(2500,()=>{
+      if(!this.introActive)return;
+      this.tweens.add({
+        targets:panel,
+        alpha:0,
+        duration:700,
+        ease:'Sine.easeIn',
+        onComplete:()=>this.startGameplayAfterIntro()
+      });
+    });
+  }
+  skipIntroCinematic(){
+    if(!this.introActive)return;
+    if(this.introPhase==='reveal')this.startGameplayAfterIntro();
+    else this.beginUndinReveal();
+  }
+  startGameplayAfterIntro(){
+    if(!this.introActive)return;
+    this.introActive=false;
+    this.spawnTimer=0;
+    this.heroHudPanel?.setVisible(true);
+    this.scoreHud?.setVisible(true);
+    this.timeHud?.setVisible(true);
+    this.stageHud?.setVisible(true);
+    this.pauseButton?.setVisible(true);
+    this.player.body?.setEnable(true);
+    this.shieldAura?.setVisible(this.shield>0);
+    this.tipPanel?.setVisible(true).setAlpha(0);
+    this.tweens.add({targets:this.introBossTitle,alpha:0,duration:300,onComplete:()=>this.introBossTitle?.destroy()});
+    this.clearIntroCinematic();
+    this.startBossWarning();
+  }
+  clearIntroCinematic(){
+    this.introDialogueEvent?.remove(false);
+    if(this.introKeyHandler)this.input?.keyboard?.off('keydown',this.introKeyHandler);
+    if(this.introPointerHandler)this.input?.off('pointerdown',this.introPointerHandler);
+    for(const rain of this.introRain||[])rain.destroy();
+    for(const mote of this.introCorruption||[])mote.destroy();
+    for(const ripple of this.introRipples||[])ripple.destroy();
+    this.introRain=[];
+    this.introCorruption=[];
+    this.introRipples=[];
+    this.introDialoguePanel?.destroy();
+    this.introSurvivor?.destroy();
+  }
+  updateIntroCinematic(dt){
+    this.introBackgroundElapsed+=dt*.2;
+    this.updateBackground(dt);
+    for(const rain of this.introRain||[]){
+      rain.y+=dt*300;
+      rain.x-=dt*35;
+      if(rain.y>this.scale.height+12){
+        rain.y=-12;
+        rain.x=Phaser.Math.Between(0,this.scale.width);
+      }
+    }
+  }
+
   showTip(text,texture='anting-shield'){this.tip.setText(text);if(this.textures.exists(texture))this.tipIcon.setTexture(texture);if(this.tipHideEvent)this.tipHideEvent.remove(false);this.tipPanel.setAlpha(1).setScale(.88).setY(182);this.tweens.killTweensOf(this.tipPanel);this.tweens.add({targets:this.tipPanel,y:170,scale:1,duration:260,ease:'Back.Out'});this.tipHideEvent=this.time.delayedCall(1900,()=>this.tweens.add({targets:this.tipPanel,alpha:0,y:154,duration:300,ease:'Cubic.easeIn'}));}
   
   activateUltimate(){
@@ -220,6 +555,7 @@ export class GameScene extends Phaser.Scene {
     if(this.ultimateUses<=0){this.showTip('AGIMAT EXHAUSTED — NO USES REMAINING');return;}
     this.ultimateActive=true;
     this.ultimateUses--;
+    this.audio?.playEffect('agimat');
 
     const bossAtCast = this.boss?.hp > 0 ? this.boss : undefined;
     const ultimateSprite = bossAtCast && this.bossUltimateSprite?.active
@@ -255,11 +591,13 @@ export class GameScene extends Phaser.Scene {
     ultimateSigil=this.add.container(width/2,height/2).setDepth(91).setAlpha(.2).setScale(.55);
     const sigilRing=this.add.ellipse(0,0,124,84,0x54dced,.06).setStrokeStyle(3,0xa9f5ff,.9);
     const innerRing=this.add.ellipse(0,0,94,58,0xffd77b,.04).setStrokeStyle(2,0xffe9aa,.86);
-    const sigilMarks=Array.from({length:6},(_,index)=>{
-      const angle=Math.PI*2*index/6;
-      return this.add.star(Math.cos(angle)*58,Math.sin(angle)*39,4,4,10,index%2?0x7beeff:0xffe08a);
+    const outerRing=this.add.ellipse(0,0,158,110,0x54dced,0).setStrokeStyle(1,0x71e9ff,.55);
+    const sigilMarks=Array.from({length:12},(_,index)=>{
+      const angle=Math.PI*2*index/12;
+      const radius=index%2?72:58;
+      return this.add.star(Math.cos(angle)*radius,Math.sin(angle)*radius*.66,4,3,8,index%2?0x7beeff:0xffe08a);
     });
-    ultimateSigil.add([sigilRing,innerRing,...sigilMarks]);
+    ultimateSigil.add([outerRing,sigilRing,innerRing,...sigilMarks]);
     this.tweens.add({targets:charge,scale:2.5,angle:90,alpha:.35,duration:250,ease:'Cubic.easeOut'});
     this.tweens.add({targets:ring,scale:2.5,alpha:.3,duration:250,ease:'Cubic.easeOut'});
     this.tweens.add({targets:ultimateSigil,scale:1.15,alpha:1,duration:260,ease:'Back.Out'});
@@ -276,8 +614,43 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({targets:release,alpha:0,duration:360,onComplete:()=>release.destroy()});
       this.tweens.add({targets:ring,scale:Math.max(width,height)*.75,alpha:0,duration:420,ease:'Cubic.easeOut',onComplete:()=>ring.destroy()});
       this.tweens.add({targets:ultimateSigil,scale:1.8,alpha:0,duration:420,ease:'Cubic.easeOut',onComplete:()=>ultimateSigil.destroy()});
+      for(let waveIndex=0;waveIndex<3;waveIndex++){
+        const wave=this.add.circle(width/2,height/2,18,0x8beeff,0)
+          .setStrokeStyle(waveIndex===1?4:8,waveIndex===1?0xffe08a:0xc5fbff,.85)
+          .setDepth(88+waveIndex);
+        this.tweens.add({
+          targets:wave,
+          scale:Math.max(width,height)/18,
+          alpha:0,
+          delay:waveIndex*90,
+          duration:500,
+          ease:'Cubic.easeOut',
+          onComplete:()=>wave.destroy()
+        });
+      }
+      for(let sparkIndex=0;sparkIndex<32;sparkIndex++){
+        const angle=Math.PI*2*sparkIndex/32+Phaser.Math.FloatBetween(-.08,.08);
+        const distance=Phaser.Math.Between(Math.min(width,height)*.24,Math.max(width,height)*.62);
+        const spark=this.add.star(width/2,height/2,4,2,Phaser.Math.Between(5,9),sparkIndex%3?0x9af4ff:0xffe08a)
+          .setDepth(93)
+          .setAlpha(.95);
+        this.tweens.add({
+          targets:spark,
+          x:width/2+Math.cos(angle)*distance,
+          y:height/2+Math.sin(angle)*distance,
+          angle:Phaser.Math.Between(-180,180),
+          scale:.15,
+          alpha:0,
+          duration:Phaser.Math.Between(420,680),
+          ease:'Cubic.easeOut',
+          onComplete:()=>spark.destroy()
+        });
+      }
       for(const enemy of [...this.enemies]){
-        if(enemy.active&&enemy.x>=0&&enemy.x<=width&&enemy.y>=0&&enemy.y<=height)this.hitEnemy(enemy,enemy.hp);
+        if(enemy.active&&enemy.x>=0&&enemy.x<=width&&enemy.y>=0&&enemy.y<=height){
+          this.audio?.playEffect('ultimateImpact',enemy.kind);
+          this.hitEnemy(enemy,enemy.hp);
+        }
       }
       this.showTip(this.ultimateUses?`AGIMAT ULTIMATE — ${this.ultimateUses}/3 USES LEFT`:'AGIMAT ULTIMATE — FINAL USE SPENT');
       this.time.delayedCall(520,restoreBossAppearance);
@@ -285,7 +658,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  togglePause(){if(this.finished)return;this.paused=!this.paused;if(this.paused){this.audio?.pauseMusic();this.physics.world.pause();this.scene.pause();this.scene.launch('PauseOverlay');}else{this.scene.stop('PauseOverlay');this.physics.world.resume();this.scene.resume();this.audio?.startMusic();}}
+  togglePause(){if(this.finished||this.introActive)return;this.paused=!this.paused;if(this.paused){this.audio?.pauseMusic();this.physics.world.pause();this.scene.pause();this.scene.launch('PauseOverlay');}else{this.scene.stop('PauseOverlay');this.physics.world.resume();this.scene.resume();this.audio?.startMusic();}}
   
   scheduleBossUltimateEvent(delay,callback){
     const event=this.time.delayedCall(delay,()=>{
@@ -562,10 +935,20 @@ export class GameScene extends Phaser.Scene {
       this.bossSprite?.setAlpha(this.bossIsAngry ? .25 : 1);
       this.bossAngrySprite?.setAlpha(this.bossIsAngry ? 1 : 0);
       boss.ultimateState=undefined;
+      if(this.bossAngerPending){
+        this.bossAngerPending=false;
+        this.showBossAnger();
+      }
     });
   }
   
-  update(time,delta){if(this.paused||this.finished)return;const dt=Math.min(delta/1000,.04);this.elapsed+=dt;
+  update(time,delta){if(this.paused||this.finished)return;const dt=Math.min(delta/1000,.04);if(this.introActive){this.updateIntroCinematic(dt);return;}this.elapsed+=dt;
+    if(!this.introTriggered&&this.elapsed>=this.introStartTime&&!this.boss){
+      this.elapsed=this.introStartTime;
+      this.timeHud.setText(`${String(Math.floor(this.elapsed/60)).padStart(2,'0')}:${String(Math.floor(this.elapsed%60)).padStart(2,'0')}`);
+      this.startIntroCinematic();
+      return;
+    }
     this.updateBackground(dt);
     this.playerInv=Math.max(0,this.playerInv-dt);
     if(this.anims.exists('tagabantay-idle')){
@@ -591,9 +974,9 @@ export class GameScene extends Phaser.Scene {
     else if(!this.keys.SPACE.isDown)this.fireTimer=0;
     this.updateHomingWeapon(dt);
     this.spawnTimer-=dt;
-    if(this.elapsed<this.bossWarningStartTime&&this.spawnTimer<=0){this.spawnTimer=Math.max(.55,1.5-this.elapsed/190);this.spawnEnemy();}
+    if(this.elapsed<this.introStartTime&&this.spawnTimer<=0){this.spawnTimer=Math.max(.55,1.5-this.elapsed/190);this.spawnEnemy();}
     this.pickupTimer-=dt;if(this.pickupTimer<=0){this.pickupTimer=Phaser.Math.Between(9,14);this.spawnPickup();}
-    if(this.elapsed>=this.bossWarningStartTime&&!this.bossWarning&&!this.boss){this.startBossWarning();}
+    if(this.introTriggered&&this.elapsed>=this.introStartTime&&!this.bossWarning&&!this.boss){this.startBossWarning();}
     this.updateObjects(dt);
     this.shieldAura?.setPosition(this.player.x,this.player.y);
     const clock=`${String(Math.floor(this.elapsed/60)).padStart(2,'0')}:${String(Math.floor(this.elapsed%60)).padStart(2,'0')}`;
@@ -786,7 +1169,7 @@ export class GameScene extends Phaser.Scene {
           ){
           b.hitTargets?.add(e);
           if(b.homing){
-            this.resolveHomingMissileImpact(b,e.x,e.y);
+            this.resolveHomingMissileImpact(b,e.x,e.y,e);
             this.removeBullet(b);
           }else{
             this.hitEnemy(e,b.damage);this.resolveWeaponImpact(b,e.x,e.y,e);
@@ -799,7 +1182,7 @@ export class GameScene extends Phaser.Scene {
       if(this.bullets.includes(b)&&this.boss&&!b.hitTargets?.has(this.boss)&&Phaser.Math.Distance.Between(b.sprite.x,b.sprite.y,this.boss.x,this.boss.y)<this.bossHitRadius){
         b.hitTargets?.add(this.boss);
         if(b.homing){
-          this.resolveHomingMissileImpact(b,b.sprite.x,b.sprite.y);
+          this.resolveHomingMissileImpact(b,b.sprite.x,b.sprite.y,this.boss);
           this.removeBullet(b);
         }else{
           this.hitBoss(this.boss,b.damage);
@@ -889,7 +1272,7 @@ export class GameScene extends Phaser.Scene {
       this.bossBar.setFillStyle(this.boss.phase===3?0xff526f:this.boss.phase===2?0xffa34f:0x61eaff);
       this.bossHudArt?.setVisible(this.boss.phase<3&&!this.bossIsAngry);
       this.bossHudAngryArt?.setVisible(this.boss.phase===3||this.bossIsAngry);
-      if(this.boss.hp<=0){this.score+=2000+Math.round(this.hp/this.maxHp*5)*500;this.finish(true);}
+      if(this.boss.hp<=0){this.score+=2000;this.finish(true);}
     }
   }
 
@@ -905,14 +1288,16 @@ export class GameScene extends Phaser.Scene {
     const angle=current+Phaser.Math.Clamp(Phaser.Math.Angle.Wrap(desired-current),-b.turnRate*dt,b.turnRate*dt);
     b.vx=Math.cos(angle)*b.speed;b.vy=Math.sin(angle)*b.speed;b.sprite.setRotation(angle);
   }
-  resolveHomingMissileImpact(b,x,y){
+  resolveHomingMissileImpact(b,x,y,directTarget){
     this.homingExplosionEffect(x,y);
+    if(directTarget?.kind==='boss')this.hitBoss(directTarget,b.damage);
+    else if(directTarget?.active)this.hitEnemy(directTarget,b.damage);
     for(const enemy of this.enemies){
-      if(enemy.active&&Phaser.Math.Distance.Between(x,y,enemy.x,enemy.y)<=HOMING_EXPLOSION_RADIUS){
+      if(enemy!==directTarget&&enemy.active&&Phaser.Math.Distance.Between(x,y,enemy.x,enemy.y)<=HOMING_EXPLOSION_RADIUS){
         this.hitEnemy(enemy,b.damage);
       }
     }
-    if(this.boss&&this.boss.hp>0&&Phaser.Math.Distance.Between(x,y,this.boss.x,this.boss.y)<=HOMING_EXPLOSION_RADIUS){
+    if(this.boss&&this.boss!==directTarget&&this.boss.hp>0&&Phaser.Math.Distance.Between(x,y,this.boss.x,this.boss.y)<=HOMING_EXPLOSION_RADIUS){
       this.hitBoss(this.boss,b.damage);
     }
   }
@@ -953,7 +1338,7 @@ export class GameScene extends Phaser.Scene {
 
   bossHitEffect(){
     if(!this.bossSprite)return;
-    if(!this.boss?.ultimateState)this.showBossAnger();
+    this.showBossAnger();
 
     const spark=this.add.image(
         this.boss.x-this.bossArtworkWidth*.34,
@@ -973,9 +1358,11 @@ export class GameScene extends Phaser.Scene {
 
   showBossAnger(){
     if(this.boss?.ultimateState){
+      this.bossAngerPending=true;
       this.cameras.main.shake(100,.0015);
       return;
     }
+    if(!this.boss)return;
     this.bossStateEvent?.remove(false);
     if(this.bossAngrySprite){
       this.transitionBossMood(true);
@@ -1028,7 +1415,7 @@ export class GameScene extends Phaser.Scene {
   }
   destroyEnemy(e){if(!e.active)return;this.hideEnemyHud(e);e.destroy();}
   damagePlayer(damage=10,invulnerabilitySeconds=1.1){
-    if(this.playerInv>0||this.finished)return false;
+    if(this.introActive||this.playerInv>0||this.finished)return false;
     this.audio?.playEffect('hit');
     this.playerInv=invulnerabilitySeconds;
     const appliedDamage=Math.max(0,damage);
@@ -1053,9 +1440,92 @@ export class GameScene extends Phaser.Scene {
     if(this.anims.exists('tagabantay-hit')){this.playerAction='tagabantay-hit';this.playerActionUntil=this.elapsed+.4;}
     this.player.setTint(0xff8293);
     this.cameras.main.shake(120,.002);
-    this.time.delayedCall(220,()=>this.player?.clearTint());
+    this.time.delayedCall(220,()=>{if(this.player&&!this.defeatCinematicStarted)this.player.clearTint();});
     if(this.hp<=0)this.finish(false);
     return true;
+  }
+  startHeroDefeatCinematic(){
+    if(this.defeatCinematicStarted||this.hp>0||this.finished)return;
+    this.defeatCinematicStarted=true;
+    this.finished=true;
+    this.audio?.startMusic('defeat');
+    this.audio?.playEffect('heroDeath');
+    this.bossWarningEvent?.remove(false);
+    this.bossStateEvent?.remove(false);
+    this.bossStateEvent=undefined;
+    this.bossActionSprite?.off('animationcomplete',this.bossActionHandler);
+    this.bossActionSprite=undefined;
+    this.bossActionHandler=undefined;
+    this.clearBossUltimateEvents();
+    this.clearBossUltimateVisuals();
+    for(const bullet of [...this.bullets])this.removeBullet(bullet);
+    for(const bullet of this.enemyBullets){bullet.trail?.destroy();bullet.destroy();}
+    this.enemyBullets=[];
+    for(const pickup of this.pickups){
+      pickup.sprite.destroy();
+      pickup.glow?.destroy();
+      pickup.ring?.destroy();
+    }
+    this.pickups=[];
+    this.player.body?.setEnable(false);
+    this.pauseButton?.setVisible(false);
+    this.warningText?.destroy();
+    this.bossBarBg?.setVisible(false);
+    this.bossBar?.setVisible(false);
+    this.bossHudArt?.setVisible(false);
+    this.bossHudAngryArt?.setVisible(false);
+    this.bossTitle?.setVisible(false);
+    this.bossHealth?.setVisible(false);
+    this.heroHudPanel?.setVisible(false);
+    this.scoreHud?.setVisible(false);
+    this.timeHud?.setVisible(false);
+    this.stageHud?.setVisible(false);
+    this.tipHideEvent?.remove(false);
+    this.tipPanel?.setVisible(false);
+
+    const player=this.player;
+    const width=this.scale.width,height=this.scale.height;
+    if(this.anims.exists('tagabantay-hit'))player.anims.play('tagabantay-hit',true);
+    else player.anims.stop();
+    player.setTint(0xa9b6b4);
+    this.cameras.main.shake(280,.004);
+    this.playWaterBurst(player.x,player.y+42,100,12,0x748f91);
+    this.tweens.add({
+      targets:player,
+      y:Math.min(height*.68,player.y+34),
+      angle:-14,
+      scaleX:.94,
+      scaleY:.94,
+      duration:650,
+      ease:'Sine.easeOut',
+      onComplete:()=>{
+        if(!player.active)return;
+        if(!this.anims.exists('tagabantay-hit')&&this.anims.exists('fly'))player.anims.play('fly',true);
+        const impactY=Math.min(height*.88,height-48);
+        this.tweens.add({
+          targets:player,
+          x:Math.max(80,player.x-54),
+          y:impactY,
+          angle:34,
+          scaleX:.78,
+          scaleY:.78,
+          duration:1700,
+          ease:'Cubic.easeIn',
+          onComplete:()=>{
+            this.playWaterBurst(player.x,impactY+18,150,12,0x526c70);
+            this.cameras.main.shake(360,.006);
+            const shade=this.add.rectangle(0,0,width,height,0x020914,0).setOrigin(0).setDepth(140);
+            this.tweens.add({
+              targets:shade,
+              alpha:.84,
+              duration:1100,
+              ease:'Sine.easeInOut',
+              onComplete:()=>this.finishRun(false)
+            });
+          }
+        });
+      }
+    });
   }
   burstEffect(x,y,color){
     this.playWaterBurst(x,y,76,11,color);
@@ -1081,10 +1551,24 @@ export class GameScene extends Phaser.Scene {
     return ring;
   }
   flash(color){this.cameras.main.flash(180,color>>>16&255,color>>>8&255,color&255);}
-  startBossWarning(){this.bossWarning=true;this.showTip('BABALA — PAPARATING SI UNDIN!');this.cameras.main.shake(450,.006);this.warningText=this.add.text(this.scale.width/2,this.scale.height/2,'WARNING — UNDIN APPROACHES',{fontFamily:'monospace',fontSize:'28px',fontStyle:'bold',color:'#ff667c',backgroundColor:'#071526dd',padding:{x:18,y:12}}).setOrigin(.5).setDepth(150);this.time.delayedCall(BOSS_WARNING_DURATION_MS,()=>{this.warningText?.destroy();this.spawnBoss();});}
-  spawnBoss(){
-    if(this.finished)return;
+  startBossWarning(){
+    if(this.bossWarning||this.finished)return;
+    this.bossWarning=true;
+    this.audio?.startMusic('warning');
+    this.audio?.playEffect('warning');
+    this.showTip('BABALA — PAPARATING SI UNDIN!');
+    this.cameras.main.shake(450,.006);
+    this.warningText=this.add.text(this.scale.width/2,this.scale.height/2,'WARNING — UNDIN APPROACHES',{fontFamily:'monospace',fontSize:'28px',fontStyle:'bold',color:'#ff667c',backgroundColor:'#071526dd',padding:{x:18,y:12}}).setOrigin(.5).setDepth(150);
+    this.bossWarningEvent=this.time.delayedCall(BOSS_WARNING_DURATION_MS,()=>{
+      this.warningText?.destroy();
+      this.spawnBoss();
+    });
+  }
+  spawnBoss(cinematic=false){
+    if(this.finished||this.defeatCinematicStarted)return;
+    if(!cinematic)this.audio?.startMusic('battle');
     this.bossIsAngry=false;
+    this.bossAngerPending=false;
     this.boss={kind:'boss',x:this.scale.width-150,y:this.scale.height*.48,hp:720,maxHp:720,age:0,phase:1,attackCooldown:1.4,summonCooldown:7,ultimateCasts:0,ultimateAttemptCooldown:0,ultimateState:undefined};
     this.bossArtworkWidth=450;this.bossArtworkHeight=300;this.bossHitRadius=104;
     this.bossAura=this.add.ellipse(this.boss.x,this.boss.y+45,270,300,0x29799a,.1).setStrokeStyle(3,0x63d9eb,.28).setDepth(2);
@@ -1121,7 +1605,12 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({targets:this.bossAura,scaleX:1.08,scaleY:.94,alpha:.16,duration:800,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
     this.bossSprite=this.add.sprite(this.boss.x,this.boss.y,'undinNormalArt')
       .setDisplaySize(this.bossArtworkWidth,this.bossArtworkHeight)
+      .setAlpha(cinematic?1:0)
       .setDepth(4);
+    if(!cinematic){
+      this.playWaterBurst(this.boss.x,this.boss.y+75,240,12,0x3a9dae);
+      this.tweens.add({targets:this.bossSprite,alpha:1,duration:850,ease:'Cubic.easeOut'});
+    }
     if(this.anims.exists('undin-normal-idle'))this.bossSprite.play('undin-normal-idle');
     this.bossAngrySprite=this.add.sprite(this.boss.x,this.boss.y,'undinAngryArt')
       .setDisplaySize(this.bossArtworkWidth,this.bossArtworkHeight)
@@ -1141,8 +1630,10 @@ export class GameScene extends Phaser.Scene {
     this.bossTransitionSprite=undefined;
     this.bossHudArt?.setVisible(true);this.bossHudAngryArt?.setVisible(false);
     this.boss.sprite=this.bossSprite;
-    this.bossBarBg.setVisible(true);this.bossBar.setVisible(true);this.bossTitle.setVisible(true);this.bossHealth.setVisible(true);
-    this.showTip('UNDIN — SPIRIT OF THE DROWNED');
+    this.bossBarBg.setVisible(!cinematic);this.bossBar.setVisible(!cinematic);this.bossTitle.setVisible(!cinematic);this.bossHealth.setVisible(!cinematic);
+    this.bossHudArt?.setVisible(!cinematic);
+    this.bossHudAngryArt?.setVisible(false);
+    if(!cinematic)this.showTip('UNDIN — SPIRIT OF THE DROWNED');
   }
   summonBossMinions(){
     const boss=this.boss;if(!boss)return;
@@ -1211,16 +1702,213 @@ export class GameScene extends Phaser.Scene {
   }
   finish(won){
     if(this.finished)return;
-    if(!won)this.audio?.playEffect('heroDeath');
-    const previousHighScore=window.CNK_HIGH_SCORE||0;
-    this.finished=true;this.audio?.stopMusic();this.bossStateEvent?.remove(false);
+    if(won){
+      if(!this.boss||this.boss.hp>0)return;
+      this.startVictoryCinematic();
+      return;
+    }
+    this.startHeroDefeatCinematic();
+  }
+  startVictoryCinematic(){
+    if(this.finished||!this.boss||this.boss.hp>0||this.victoryCinematicStarted)return;
+    this.finished=true;
+    this.victoryCinematicStarted=true;
+    this.lightShardAcquired=false;
+    this.audio?.startMusic('victory');
+    this.bossStateEvent?.remove(false);
+    this.bossStateEvent=undefined;
+    if(this.bossActionSprite&&this.bossActionHandler){
+      this.bossActionSprite.off('animationcomplete',this.bossActionHandler);
+      this.bossActionSprite=undefined;
+      this.bossActionHandler=undefined;
+    }
     this.clearBossUltimateEvents();
     this.clearBossUltimateVisuals();
-    if(won&&this.bossSprite&&this.anims.exists('undin-normal-defeat')){
-      this.bossSprite.setAlpha(1).play('undin-normal-defeat');
-      this.bossAngrySprite?.setAlpha(0);
-      this.playSpriteEffect('water-splash',this.boss?.x||this.scale.width*.75,this.boss?.y||this.scale.height*.5,190,12,700);
+    for(const bullet of [...this.bullets])this.removeBullet(bullet);
+    for(const bullet of this.enemyBullets){bullet.trail?.destroy();bullet.destroy();}
+    this.enemyBullets=[];
+    for(const enemy of this.enemies){this.hideEnemyHud(enemy);enemy.destroy();}
+    this.enemies=[];
+    for(const pickup of this.pickups){
+      pickup.sprite.destroy();
+      pickup.glow?.destroy();
+      pickup.ring?.destroy();
+    }
+    this.pickups=[];
+    this.player.body?.setEnable(false);
+    this.pauseButton?.setVisible(false);
+    this.bossBarBg?.setVisible(false);
+    this.bossBar?.setVisible(false);
+    this.bossHudArt?.setVisible(false);
+    this.bossHudAngryArt?.setVisible(false);
+    this.bossTitle?.setVisible(false);
+    this.bossHealth?.setVisible(false);
+
+    const defeatedSprite=this.bossIsAngry&&this.bossAngrySprite?.active?this.bossAngrySprite:this.bossSprite;
+    for(const sprite of [this.bossSprite,this.bossAngrySprite,this.bossUltimateSprite,this.bossCastSprite,this.bossTransitionSprite]){
+      if(!sprite?.active)continue;
+      this.tweens.killTweensOf(sprite);
+      if(sprite!==defeatedSprite)sprite.setVisible(false);
+    }
+    defeatedSprite?.setVisible(true).setAlpha(1).clearTint().setTint(0x829b9b).setAngle(0);
+    this.bossAura?.setVisible(false);
+    if(this.bossRiverBlend)this.tweens.killTweensOf(this.bossRiverBlend);
+    this.cinematicSkipText=this.add.text(this.scale.width-16,this.scale.height-14,'ESC  ·  SKIP CINEMATIC',{
+      fontFamily:'monospace',fontSize:'11px',fontStyle:'bold',color:'#d5eaf0',
+      backgroundColor:'#071526bb',padding:{x:8,y:5}
+    }).setOrigin(1,1).setScrollFactor(0).setDepth(150);
+    this.onVictoryCinematicKey=event=>{
+      if(event.key==='Escape'){
+        event.preventDefault();
+        this.completeVictoryCinematic(true);
+      }
+    };
+    this.input.keyboard.on('keydown',this.onVictoryCinematicKey);
+    this.victoryCinematicEvents=[];
+    this.scheduleVictoryStep(700,()=>this.sinkUndin(defeatedSprite));
+  }
+  scheduleVictoryStep(delay,callback){
+    const event=this.time.delayedCall(delay,()=>{
+      this.victoryCinematicEvents=this.victoryCinematicEvents.filter(activeEvent=>activeEvent!==event);
+      if(!this.summaryTransitionStarted)callback();
+    });
+    this.victoryCinematicEvents.push(event);
+  }
+  sinkUndin(defeatedSprite){
+    if(this.summaryTransitionStarted)return;
+    const width=this.scale.width,height=this.scale.height;
+    const x=this.boss.x,y=this.boss.y+this.bossArtworkHeight*.34;
+    const ripple=this.add.ellipse(x,y,100,24,0x062b35,0).setStrokeStyle(5,0x164b4e,.75).setDepth(3.8);
+    this.tweens.add({targets:ripple,scaleX:3.8,scaleY:1.6,alpha:0,duration:2100,ease:'Sine.easeOut',onComplete:()=>ripple.destroy()});
+    for(let index=0;index<12;index++){
+      const bubble=this.add.circle(
+        x+Phaser.Math.Between(-this.bossArtworkWidth*.35,this.bossArtworkWidth*.35),
+        y+Phaser.Math.Between(-10,28),
+        Phaser.Math.Between(2,6),
+        index%3?0x173c3e:0x345557,
+        .6
+      ).setDepth(4);
+      this.tweens.add({
+        targets:bubble,
+        y:bubble.y-Phaser.Math.Between(25,80),
+        scale:.3,
+        alpha:0,
+        delay:Phaser.Math.Between(0,800),
+        duration:Phaser.Math.Between(700,1400),
+        ease:'Sine.easeOut',
+        onComplete:()=>bubble.destroy()
+      });
+    }
+    if(defeatedSprite?.active){
+      this.tweens.add({
+        targets:defeatedSprite,
+        y:Math.min(height+this.bossArtworkHeight*.4,y+135),
+        alpha:0,
+        angle:8,
+        scaleX:.88,
+        scaleY:.72,
+        duration:2100,
+        ease:'Sine.easeIn',
+        onComplete:()=>{
+          defeatedSprite.setVisible(false);
+          this.bossSprite?.setVisible(false);
+          this.bossAngrySprite?.setVisible(false);
+          this.showLightShard(x,y);
+        }
+      });
     }else{
+      this.scheduleVictoryStep(2100,()=>this.showLightShard(x,y));
+    }
+  }
+  showLightShard(x,y){
+    if(this.summaryTransitionStarted)return;
+    const glow=this.add.circle(0,0,28,0xffdc72,.14);
+    const crystal=this.add.graphics();
+    const points=[
+      new Phaser.Geom.Point(0,-24),
+      new Phaser.Geom.Point(11,-5),
+      new Phaser.Geom.Point(7,12),
+      new Phaser.Geom.Point(0,23),
+      new Phaser.Geom.Point(-8,10),
+      new Phaser.Geom.Point(-10,-6)
+    ];
+    crystal.fillStyle(0xffe994,.98).fillPoints(points,true);
+    crystal.lineStyle(2,0xffffff,.95).strokePoints(points,true);
+    crystal.lineStyle(1,0xfff9d3,.9).lineBetween(-5,-5,2,10).lineBetween(2,10,0,20);
+    const shard=this.add.container(x,y-12,[glow,crystal]).setDepth(9);
+    this.lightShard=shard;
+    this.lightShardGlow=glow;
+    this.tweens.add({targets:glow,scale:1.6,alpha:.35,duration:560,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.tweens.add({targets:shard,y:y-25,duration:850,yoyo:true,repeat:-1,ease:'Sine.easeInOut'});
+    this.scheduleVictoryStep(950,()=>this.collectLightShard(shard));
+  }
+  collectLightShard(shard){
+    if(this.summaryTransitionStarted||!shard.active)return;
+    this.tweens.killTweensOf(shard);
+    this.tweens.add({
+      targets:shard,
+      x:this.player.x,
+      y:this.player.y,
+      scale:.2,
+      alpha:0,
+      duration:750,
+      ease:'Cubic.easeIn',
+      onComplete:()=>{
+        shard.destroy();
+        this.lightShardAcquired=true;
+        this.audio?.playEffect('agimat');
+        this.flash(0xfff0a6);
+        this.burstEffect(this.player.x,this.player.y,0xffe08a);
+        this.showTip('LIGHT SHARD ACQUIRED','anting-score');
+        this.scheduleVictoryStep(1150,()=>this.flyHeroForward());
+      }
+    });
+  }
+  flyHeroForward(){
+    if(this.summaryTransitionStarted)return;
+    if(this.anims.exists('tagabantay-idle'))this.player.anims.play('tagabantay-idle',true);
+    else if(this.anims.exists('fly'))this.player.anims.play('fly',true);
+    this.tweens.add({
+      targets:this.player,
+      x:this.scale.width+this.player.displayWidth,
+      y:this.player.y-18,
+      angle:5,
+      duration:2100,
+      ease:'Sine.easeIn',
+      onComplete:()=>this.completeVictoryCinematic()
+    });
+  }
+  completeVictoryCinematic(skipped=false){
+    if(this.summaryTransitionStarted)return;
+    this.summaryTransitionStarted=true;
+    if(skipped)this.lightShardAcquired=true;
+    for(const event of this.victoryCinematicEvents||[])event.remove(false);
+    this.victoryCinematicEvents=[];
+    if(this.bossSprite)this.tweens.killTweensOf(this.bossSprite);
+    if(this.bossAngrySprite)this.tweens.killTweensOf(this.bossAngrySprite);
+    if(this.lightShard)this.tweens.killTweensOf(this.lightShard);
+    if(this.lightShardGlow)this.tweens.killTweensOf(this.lightShardGlow);
+    if(this.player)this.tweens.killTweensOf(this.player);
+    this.lightShard?.destroy();
+    this.lightShardGlow=undefined;
+    this.cinematicSkipText?.destroy();
+    if(this.onVictoryCinematicKey)this.input.keyboard.off('keydown',this.onVictoryCinematicKey);
+    this.finishRun(true);
+  }
+  finishRun(won){
+    if(this.runSummaryStarted)return;
+    this.runSummaryStarted=true;
+    const previousHighScore=window.CNK_HIGH_SCORE||0;
+    const baseScore=this.score;
+    const hpBonus=won?Math.max(0,Math.floor(this.hp))*HP_CLEAR_BONUS_PER_POINT:0;
+    const timeRemaining=won?Math.max(0,CLEAR_TIME_TARGET_SECONDS-this.elapsed):0;
+    const timeBonus=Math.floor(timeRemaining*CLEAR_TIME_BONUS_PER_SECOND);
+    const finalScore=baseScore+hpBonus+timeBonus;
+    this.finished=true;this.audio?.stopMusic();this.bossStateEvent?.remove(false);
+    if(this.onVictoryCinematicKey)this.input.keyboard.off('keydown',this.onVictoryCinematicKey);
+    this.clearBossUltimateEvents();
+    this.clearBossUltimateVisuals();
+    if(!won){
       this.bossSprite?.destroy();this.bossAngrySprite?.destroy();
     }
     this.bossTransitionSprite?.destroy();
@@ -1229,9 +1917,32 @@ export class GameScene extends Phaser.Scene {
     this.bossAura?.destroy();
     this.bossRiverBlend?.destroy();
     this.bossBarBg?.setVisible(false);this.bossBar?.setVisible(false);this.bossHudArt?.setVisible(false);this.bossHudAngryArt?.setVisible(false);this.bossTitle?.setVisible(false);this.bossHealth?.setVisible(false);
-    window.CNK_VSCODE?.postMessage({type:'score',score:this.score});
-    window.CNK_HIGH_SCORE=Math.max(previousHighScore,this.score);
-    const result={won,score:this.score,time:this.elapsed,heroName:this.heroName,hp:this.hp,maxHp:this.maxHp,bossDefeated:won,isNewHighScore:this.score>previousHighScore};
-    this.time.delayedCall(won&&this.anims.exists('undin-normal-defeat')?550:0,()=>this.scene.start('End',result));
+    window.CNK_VSCODE?.postMessage({type:'score',score:finalScore,heroName:this.heroName});
+    window.CNK_HIGH_SCORE=Math.max(previousHighScore,finalScore);
+    const result={
+      won,
+      score:finalScore,
+      baseScore,
+      hpBonus,
+      timeBonus,
+      timeRemaining,
+      time:this.elapsed,
+      heroName:this.heroName,
+      hp:this.hp,
+      maxHp:this.maxHp,
+      bossDefeated:won,
+      bossEncountered:!!this.boss,
+      stageNumber:1,
+      stageTitle:'DROWNED VILLAGE',
+      lightShardAcquired:!!this.lightShardAcquired,
+      isNewHighScore:finalScore>previousHighScore
+    };
+    if(won){
+      this.cameras.main.once('camerafadeoutcomplete',()=>this.scene.start('End',result));
+      this.cameras.main.fadeOut(450,2,9,20);
+    }else{
+      this.cameras.main.once('camerafadeoutcomplete',()=>this.scene.start('End',result));
+      this.cameras.main.fadeOut(350,2,9,20);
+    }
   }
 }

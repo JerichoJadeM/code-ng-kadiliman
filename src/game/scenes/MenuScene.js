@@ -52,6 +52,7 @@ export class MenuScene extends Phaser.Scene {
     this.menuUi.add([this.eyebrow,this.titleCode,this.titleName,this.stageTitle,this.tagline,this.story,this.highScore]);
     this.startButton=this.makeButton(this.menuUi,0,0,270,58,'START GAME',()=>this.openNameEntry(),true);
     this.startButton.setFocused(true);
+    this.highScoresButton=this.makeButton(this.menuUi,0,0,220,48,'HIGH SCORES',()=>this.openHighScores());
 
     this.guidePanel=this.add.container(0,0).setDepth(2);
     this.guidePanel.add(this.add.rectangle(0,0,284,250,COLORS.panel,.88).setStrokeStyle(1,COLORS.cyan,.6));
@@ -65,13 +66,18 @@ export class MenuScene extends Phaser.Scene {
     this.guidePanel.add([this.guideTitle,this.guideMove,this.guideFire,this.guideDash,this.guideUltimate,this.guidePause]);
 
     this.createNameDialog();
+    this.createHighScoresDialog();
+    this.updateHighScores(window.CNK_HIGH_SCORES||[]);
     this.onMenuKey=this.onMenuKey.bind(this);
     this.input.keyboard.on('keydown',this.onMenuKey);
+    this.onHighScores=this.onHighScores.bind(this);
+    window.addEventListener('cnk-high-scores',this.onHighScores);
     this.layout();
     this.onResize=()=>this.layout();
     this.scale.on('resize',this.onResize);
     this.events.once('shutdown',()=>{
       this.input.keyboard.off('keydown',this.onMenuKey);
+      window.removeEventListener('cnk-high-scores',this.onHighScores);
       this.scale.off('resize',this.onResize);
     });
   }
@@ -123,6 +129,49 @@ export class MenuScene extends Phaser.Scene {
     this.backButton=this.makeButton(this.nameDialog,105,84,160,52,'BACK',()=>this.closeNameEntry());
     this.updateNameDialogFocus();
   }
+  createHighScoresDialog(){
+    this.highScoresOverlay=this.add.rectangle(0,0,1,1,0x020914,.82).setOrigin(0).setDepth(12).setVisible(false).setInteractive();
+    this.highScoresDialog=this.add.container(0,0).setDepth(13).setVisible(false);
+    this.highScoresDialog.add(this.add.rectangle(0,0,620,450,0x071725,.98).setStrokeStyle(1,COLORS.cyan,.8));
+    this.highScoresDialog.add(this.add.rectangle(-307,0,4,446,COLORS.gold,.95));
+    this.highScoresTitle=this.add.text(0,-190,'HIGH SCORES',{fontFamily:'Segoe UI, Arial, sans-serif',fontSize:'24px',fontStyle:'bold',color:'#f4d184',letterSpacing:2}).setOrigin(.5);
+    this.highScoresDialog.add(this.highScoresTitle);
+    this.highScoresDialog.add(this.add.text(-276,-157,'RANK',{fontFamily:'monospace',fontSize:'11px',fontStyle:'bold',color:'#73e5f1'}));
+    this.highScoresDialog.add(this.add.text(-220,-157,'HERO',{fontFamily:'monospace',fontSize:'11px',fontStyle:'bold',color:'#73e5f1'}));
+    this.highScoresDialog.add(this.add.text(276,-157,'SCORE',{fontFamily:'monospace',fontSize:'11px',fontStyle:'bold',color:'#73e5f1'}).setOrigin(1,0));
+    this.highScoreRows=Array.from({length:10},(_,index)=>{
+      const y=-130+index*27;
+      const rank=this.add.text(-276,y,String(index+1).padStart(2,'0'),{fontFamily:'monospace',fontSize:'13px',fontStyle:'bold',color:index<3?'#ffe3a0':COLORS.muted});
+      const name=this.add.text(-220,y,'—',{fontFamily:'Segoe UI, Arial, sans-serif',fontSize:'13px',color:COLORS.white});
+      const score=this.add.text(276,y,'—',{fontFamily:'monospace',fontSize:'13px',fontStyle:'bold',color:COLORS.white}).setOrigin(1,0);
+      this.highScoresDialog.add([rank,name,score]);
+      return {name,score};
+    });
+    this.highScoresBackButton=this.makeButton(this.highScoresDialog,0,188,180,44,'BACK',()=>this.closeHighScores());
+    this.highScoresOverlay.on('pointerdown',(_pointer,_x,_y,event)=>event.stopPropagation());
+  }
+  onHighScores(event){this.updateHighScores(event.detail);}
+  updateHighScores(scores){
+    this.highScores=(Array.isArray(scores)?scores:[])
+      .filter(entry=>entry&&typeof entry.name==='string'&&Number.isFinite(entry.score)&&entry.score>=0)
+      .sort((a,b)=>b.score-a.score)
+      .slice(0,10);
+    this.highScoreRows?.forEach((row,index)=>{
+      const entry=this.highScores[index];
+      row.name.setText(entry?.name||'—');
+      row.score.setText(entry?Math.floor(entry.score).toLocaleString():'—');
+    });
+  }
+  openHighScores(){
+    this.highScoresOverlay.setSize(this.scale.width,this.scale.height).setVisible(true);
+    this.highScoresDialog.setVisible(true);
+    const scale=Math.min(1,(this.scale.width-28)/620,(this.scale.height-28)/450);
+    this.highScoresDialog.setScale(Math.max(.1,scale));
+  }
+  closeHighScores(){
+    this.highScoresOverlay.setVisible(false);
+    this.highScoresDialog.setVisible(false);
+  }
   layout(){
     const w=this.scale.width,h=this.scale.height;
     const source=this.textures.get('stage1Village').getSourceImage();
@@ -138,7 +187,8 @@ export class MenuScene extends Phaser.Scene {
     this.tagline.setPosition(left,h*.455);
     this.story.setPosition(left,h*.495);
     this.startButton.container.setPosition(left+135,h*.625);
-    this.highScore.setPosition(left,h*.72).setText(`PERSONAL BEST  ${String(window.CNK_HIGH_SCORE||0).padStart(7,'0')}`);
+    this.highScoresButton.container.setPosition(left+110,h*.76);
+    this.highScore.setPosition(left,h*.86).setText(`PERSONAL BEST  ${String(window.CNK_HIGH_SCORE||0).padStart(7,'0')}`);
     this.guidePanel.setPosition(w-166,h*.535);
     this.guideTitle.setPosition(-118,-93);
     this.guideMove.setPosition(-118,-48);
@@ -148,6 +198,12 @@ export class MenuScene extends Phaser.Scene {
     this.guidePause.setPosition(-118,104);
     this.dialogOverlay.setSize(w,h);
     this.nameDialog.setPosition(w/2,h/2);
+    this.highScoresOverlay.setSize(w,h);
+    this.highScoresDialog.setPosition(w/2,h/2);
+    if(this.highScoresDialog.visible){
+      const scale=Math.min(1,(w-28)/620,(h-28)/450);
+      this.highScoresDialog.setScale(Math.max(.1,scale));
+    }
   }
   openNameEntry(){
     this.nameDialogOpen=true;
@@ -184,6 +240,10 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start('Game',{heroName});
   }
   onMenuKey(event){
+    if(this.highScoresDialog.visible){
+      if(event.key==='Escape'){this.closeHighScores();event.preventDefault();}
+      return;
+    }
     if(this.nameDialogOpen){
       if(event.key==='Escape'){this.closeNameEntry();return;}
       if(event.key==='Tab'){
@@ -216,6 +276,7 @@ export class MenuScene extends Phaser.Scene {
       }
       return;
     }
-    if(event.key==='Enter'||event.key===' '){this.openNameEntry();event.preventDefault();}
+    if(event.key==='h'||event.key==='H'){this.openHighScores();event.preventDefault();}
+    else if(event.key==='Enter'||event.key===' '){this.openNameEntry();event.preventDefault();}
   }
 }
